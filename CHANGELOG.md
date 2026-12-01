@@ -4,6 +4,23 @@ All notable changes to `phil/commerce-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.5.4-alpha - 2026-12-01
+
+### Changed
+
+- Requires `phil/ddd-bundle` 0.3, the minor version published on 2026-12-01, and no earlier one.
+- The workflow `phil_commerce_order` no longer dispatches `workflow.announce`, which asked every guard of the
+  transitions enabled after each transition, the application's included, with no one listening.
+  `phil_commerce.workflow_announce: true` dispatches it again; every other event of `symfony/workflow` is dispatched as
+  before. `OrderWorkflow::create()` takes the flag after the dispatcher.
+- `Payments` given no clock announces a purchase at the moment of the global clock of `symfony/clock`, `Clock::get()`,
+  which `ClockSensitiveTrait::mockTime()` freezes in a test. Requires `symfony/clock` 8.2.
+
+### Security
+
+- Requires `phil/paged-media` 0.1.2-alpha, which puts a timeout on its calls to the vault, and no longer accepts the
+  vulnerable versions of its own dependencies; earlier versions are no longer accepted.
+
 ## 0.5.3-alpha - 2026-11-29
 
 ### Security
