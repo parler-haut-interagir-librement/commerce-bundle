@@ -1,8 +1,49 @@
 # Changelog
 
+[Français](CHANGELOG.fr.md)
+
 All notable changes to `phil/commerce-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
+
+## 0.5.5-alpha - 2026-12-08
+
+### Added
+
+- Cart issues, kept on the cart until resolved and shown to the buyer: `OrderModifier::review()` asks each line again
+  what is sold now and at what price. A new price is taken and kept as `PriceChanged`, with the price the buyer saw,
+  until `Order::acknowledgePriceChanges()`; a line withdrawn or no longer orderable through the channel — sold out,
+  outside the selection — is kept as `Unavailable` until it is removed or sold again; a payment method no longer
+  accepted is kept as `PaymentMethodWithdrawn` until another is chosen. `CartIssue` and `CartIssueKind` describe
+  them; `Order::issues()`, `raise()`, `resolve()` keep them.
+- `Order::paymentMethod()` and `choosePaymentMethod()`, the method the buyer chose for the cart, and `PaymentMethods`,
+  the methods accepted now — a registered gateway's or one of `phil_commerce.offline_payments` —, which the bundle
+  hands to `OrderModifier`.
+- Two columns of `phil_commerce_order`: `payment_method`, nullable, and `issues`, JSON, which a migration fills with
+  `[]` for the existing rows; generate it with `doctrine:migrations:diff`.
+
+### Changed
+
+- `OrderModifier::place()` reviews the cart before placing it, and throws `OrderLocked` naming the issues left,
+  which stay on the cart for the application to commit and show: a cart is no longer placed at a price the buyer did
+  not see, nor with a line no longer sold. `Order::place()` and `Order::quote()` refuse a cart with an issue left.
+
+### Fixed
+
+- The moments of the orders, payments, refunds, receipts, quotes, wish lists, payment links and layaways, and the
+  moments their queries compare, are stored in UTC (`datetime_utc_immutable`) and read back as the same instant: with
+  `datetime_immutable` the wall time was kept and reread in the default timezone of PHP, so a moment taken in UTC came
+  back hours off wherever that timezone is not UTC. The column stays a `DATETIME`; rows written before, by an
+  application whose timezone is not UTC, hold its local time and are now read as UTC.
+
+### Security
+
+- `PaymentWebhookController`, which anyone may post to, reads a notification with `RequestBody::read()` of
+  phil/safe-http: a `Content-Length` that declares more than `MAX_BYTES` is answered `413` before a byte is read, where
+  the body was read to one byte past the limit first; a body without a length, or longer than its length says, is still
+  read to one byte past it and no further. Requires `phil/safe-http` 0.3.0-alpha.
+- `PaymentAttemptKey::forClientIp()` refuses a text that is no IP address without copying it into the message, which
+  may reach a log: `The client address is not an IP address.`
 
 ## 0.5.4-alpha - 2026-12-01
 
