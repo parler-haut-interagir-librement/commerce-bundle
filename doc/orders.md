@@ -49,6 +49,8 @@ $orders->add($order);                       // OrderRepository; the application 
 | `changeQuantity(Order, SellableReference, int $quantity, PricingContext)` | Prices the line again for the new quantity, recomputes |
 | `remove(Order, SellableReference)` | Removes the line and its adjustments, recomputes |
 | `changeTaxZone(Order, ?string $zone)` | Sets the zone the tax rates are read for, recomputes |
+| `changeBillingAddress(Order, ?BillingAddress)` | Bills the order to another address, which withdraws its tax exemption, recomputes |
+| `exemptFromTax(Order, ?TaxExemption)` | Gives the cart the exemption verified on the buyer's proof, or takes it away, recomputes ([taxes.md](taxes.md#exemptions-verified-on-a-proof)) |
 | `changeAudience(Order, ?string $channel, ?string $customerGroup, PricingContext)` | Sets who the order is sold through and to, prices every line again for them, recomputes |
 | `chooseDeliveryMethod(Order, ?string $method)` | Records the delivery method the buyer chose, recomputes |
 | `enterCode(Order, string $code)`, `removeCode(Order, string $code)` | Records or drops a promotion code the buyer entered, recomputes |
@@ -94,6 +96,9 @@ $orders->add($order);                       // OrderRepository; the application 
 | `adjustmentsByLine(?AdjustmentType)` | The adjustments on lines, all or of one type, keyed by the line's reference value, read in one pass: what a processor visiting every line uses instead of one `lineAdjustments()` per line |
 | `itemsTotal()`, `adjustmentsTotal(?AdjustmentType)`, `total()` | Computed each time; neutral adjustments are left out of the sums |
 | `taxIncluded()`, `changeTaxIncluded(bool)` | Whether the prices include the taxes; a cart only |
+| `billingAddress(): ?BillingAddress`, `changeBillingAddress(?BillingAddress)` | Who the order is billed to; another address, or none, withdraws the exemption; a cart only |
+| `taxExemption(): ?TaxExemption`, `exemptFromTax(?TaxExemption)` | The exemption verified on the buyer's proof; `OrderLocked` without a billing address; a cart only |
+| `taxRatesDue(list<TaxRate>, DateTimeImmutable $at): list<TaxRate>` | The rates still due at that instant: all of them, less those the exemption lifts while it holds |
 | `includedTax()` | The neutral tax adjustments: the taxes the prices include |
 | `state()`, `placedAt()`, `cancelledAt()` | Where the order stands, and when it moved |
 | `quote()` | A cart with at least one line and no issue left becomes quoted: frozen until it is placed or reopened |
@@ -154,15 +159,18 @@ $modifier->place($cart, $clock->now());
 | Kind | Found when | Kept until |
 |---|---|---|
 | `PriceChanged` | The line's unit price, asked again for its whole quantity, differs from the one it holds: the line takes the new price | The buyer acknowledges it, `acknowledgePriceChanges()`, or the price comes back to the one the buyer saw |
-| `Unavailable` | The resolver no longer knows the line's identifier — withdrawn —, or the order's channel no longer lets an order hold it — sold out, outside the selection | The line is removed, or sold again at the next review |
+| `Unavailable` | No resolver sells the line's type, the resolver no longer knows its identifier — withdrawn —, the order's channel no longer lets an order hold it — outside the selection —, or a `SellableStock` no longer covers the units of every line that sells it — sold out | The line is removed, or sold again at the next review |
 | `PaymentMethodWithdrawn` | The method chosen is neither a registered gateway's nor one of `offline_payments` | Another method is chosen, or the method is accepted again at the next review |
 
 - **The price the buyer saw stays**: a price that changes twice keeps the first one as `seenPrice`, so the buyer
   compares the new price with what they last agreed to, never with a price they never saw.
 - **`place()` reviews first**: the issues it finds are kept on the cart, and `OrderLocked` names them; the
   application commits the cart, so that they stay, and shows them.
-- **A line of a type no resolver sells is left as the application priced it**: a line added with `Order::add()`
-  directly, outside the modifier, answers to the application.
+- **A line of a type no resolver sells is no longer sold**: a line added with `Order::add()` directly, outside the
+  modifier, is placed only once a resolver sells its type — the application registers one for what it prices itself.
+- **The stock is asked once per sellable**, with the units of all its lines, through the services tagged
+  `phil_commerce.sellable_stock` ([extension-points.md](extension-points.md#sellablestock)): with the logistics
+  module, a product its open locations no longer hold, unless it allows backorders.
 - **Without `PaymentMethods`**, as when `OrderModifier` is built by hand without it, the method chosen is not
   reviewed. The bundle registers it with the gateways tagged `phil_commerce.payment_gateway` and
   `phil_commerce.offline_payments`.
@@ -214,6 +222,8 @@ the order, stored in two JSON columns of their own types, `phil_commerce_order_l
 | `adjustments` | JSON (`phil_commerce_adjustments`) | Each adjustment: type, label, amount in minor units, currency, line with a configured line's fingerprint, neutral, origin (a row without it has none) |
 | `tax_zone` | `VARCHAR(64)`, nullable | The zone the tax rates are read for |
 | `tax_included` | `BOOLEAN`, default false | Whether the unit prices include the taxes |
+| `billing_address` | JSON, nullable | Who the order is billed to: name and lines |
+| `tax_exemption` | JSON, nullable | The exemption verified on a proof: number, codes, when verified, the period it holds, instants to the microsecond with their offset |
 | `channel`, `customer_group` | `VARCHAR(64)`, nullable | Who the order is sold through and to |
 | `delivery_method` | `VARCHAR(64)`, nullable | The delivery method chosen |
 | `payment_method` | `VARCHAR(64)`, nullable | The payment method chosen |
@@ -233,7 +243,8 @@ the order, stored in two JSON columns of their own types, `phil_commerce_order_l
 
 - **The application creates the table with its migrations**: `doctrine:migrations:diff` sees the mapping like
   its own entities'. A table created before 0.5.5-alpha gains `payment_method`, null for the existing rows, and
-  `issues`, which the migration fills with `[]`.
+  `issues`, which the migration fills with `[]`. A table created before 0.5.6-alpha gains `billing_address` and
+  `tax_exemption`, both nullable, null for the existing rows.
 - **`add()` only schedules**: the application commits its unit of work, and a change to an order it found is
   written with that same commit.
 - **A stored value no code could have written** — a line with no quantity, an unknown currency — is refused on
@@ -247,6 +258,7 @@ the order, stored in two JSON columns of their own types, `phil_commerce_order_l
 | `Sellable::of(SellableReference, string $description, Money $unitPrice, string $taxCategory, ?OptionSet $options)` | A reference without a configuration, a description, a unit price of zero or more, a tax category; no options by default, `withOptions()` |
 | `PricingContext::of(int $quantity, DateTimeImmutable $at, ?string $customerGroup, ?string $channel)` | At least one unit; a group or channel, when given, has a name |
 | `Adjustment::of(AdjustmentType, string $label, Money $amount, ?SellableReference $line, bool $neutral, ?string $origin)` | A label the receipt shows; a signed amount; an origin of 1 to 255 visible ASCII characters, or none |
+| `BillingAddress::of(string $name, list<string> $lines)` | A name and at most 8 lines, each 1 to 255 characters on one line, never blank |
 
 Every refusal throws `InvalidValue` from `phil/ddd-bundle`. `LineNotInOrder` and `UnknownSellable` implement its
 `DomainError`.

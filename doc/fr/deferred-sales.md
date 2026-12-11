@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=808a9271bdd60a7ca9a0263bdceb96cf1b57b7d57cc46f21821345dda998e66d -->
+<!-- phil-dev source-sha256=2f00e85825b63e5bac4f7385d097a6120ccb9b10fb338af0c97581c735b88026 -->
 # Ventes différées
 
 Une vente différée est une commande passée payée plus tard : un dépôt d'abord, puis un solde appelé par un
@@ -18,7 +18,7 @@ mécanismes. **Une commande a au plus une vente différée**, donc une seule éc
 | `Domain\Contract\DeferredSaleRepository` | Trouve et stocke les ventes, liste les soldes échus ; `DoctrineDeferredSaleRepository` avec DoctrineBundle |
 | `Domain\Exception\DeferredSaleRefused` | Une vente qui ne peut être ouverte, appelée ou annulée |
 | `Application\Contract\StockCommitments` | Le port qui retient et libère le stock ([extension-points.md](extension-points.md#stockcommitments)) |
-| `Application\DeferredSales` | Ouvre, suit, appelle, annule ; ce qui est dû, si la marchandise peut partir |
+| `Application\DeferredSales` | Ouvre, suit, appelle, annule, garantit un prix ; ce qui est dû, si la marchandise peut partir |
 
 ## La politique
 
@@ -54,6 +54,23 @@ awaiting deposit, awaiting balance, balance due → cancelled
   qu'une fois l'échéance atteinte.
 - Payer plus que demandé n'est jamais refusé : la vente se règle plus tôt.
 - Une vente réglée ou annulée ne bouge plus.
+
+## La garantie de prix
+
+`DeferredSales::guaranteePrice($order, $ceiling, $at)` garantit que l'acheteur ne paiera jamais plus que `$ceiling`
+pour la commande, quoi qu'elle coûte plus tard : le total annoncé d'une précommande, par exemple. Le noyau retranche
+lui-même l'excédent, comme une remise sur la commande déjà passée, pour que l'application ne puisse pas débiter le
+mauvais montant :
+
+- `amountDue()` demande au plus le prix garanti moins ce qui est payé, et un dépôt jamais au-dessus ;
+- la vente est réglée dès que ses paiements atteignent le prix garanti, ce que l'appel vérifie tout de suite ;
+- une garantie plus tardive remplace la précédente, plus haute ou plus basse : l'appelant garde ce qu'il a garanti,
+  comme phil/preorders-bundle garde le plus bas total pour ce qui était déjà commandé et ajoute ce que l'acheteur a
+  ajouté ;
+- `DeferredSale::priceCeiling()` donne le prix garanti, `payableTotal($total)` ce que la commande coûte à l'acheteur,
+  et `guaranteeDiscount($total)` ce que la garantie retranche, pour que le reçu l'affiche.
+
+Le plafond est un montant positif dans la devise de la vente ; une vente réglée ou annulée ne garantit aucun prix.
 
 ## Exemple
 
@@ -132,4 +149,5 @@ l'application à annuler ; le bundle n'annule jamais de lui-même.
 Une rangée par vente dans `phil_commerce_deferred_sale`, par `order_number`, avec une colonne de version ; le dépôt en
 unités mineures avec sa devise ; `balance_trigger`, `stock_commitment`, `fulfilment` et `state` comme les valeurs de
 leurs énumérations ; `stock_committed` ; `opened_at`, `due_at`, `deposit_paid_at`, `balance_called_at`, `closed_at` ;
-un index sur `state` et `due_at`, que `dueForBalance()` lit par DBAL, les numéros de commande seulement.
+`price_ceiling`, le prix garanti en unités mineures, nullable ; un index sur `state` et `due_at`, que
+`dueForBalance()` lit par DBAL, les numéros de commande seulement.

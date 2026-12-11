@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=0d3a075c0d2d0d09b6868f31d752818760b63719c3531d51609ee15f3fd92a62 -->
+<!-- phil-dev source-sha256=2bf7fad8e4a08ad030dd21e635836b2b6d9ef2b7f4ed37cba98fb8a8c4ca5d3f -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -7,9 +7,61 @@ Tous les changements notables de `phil/commerce-bundle` sont consignés dans ce 
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
 
-## Non publié
+## 0.5.6-alpha - 2026-12-11
 
-La prochaine version est la 0.5.5-alpha.
+### Ajouté
+
+- Capturer plus tard, une partie ou la totalité d'une autorisation : `Payments::capture(Payment, Money)` demande à la
+  passerelle d'un paiement `Authorized` de capturer un montant au-dessus de zéro et d'au plus celui du paiement, par le
+  nouveau port `Application\Port\CapturingGateway`, une `PaymentGateway` avec `capture()` ; toute autre passerelle,
+  tout autre état ou montant est refusé par `PaymentRefused` (`notCapturable()`, `captureNotSupported()`, `amount()`).
+  Rien ne change avant que la notification du processeur dise qu'il a capturé.
+- Une notification `Captured` peut porter le montant capturé (`PaymentNotification::of()`) ; une capture de moins que
+  le montant du paiement y ramène `Payment::$amount`, pour que le reste, libéré par le processeur, redevienne à payer
+  sur la commande et ne soit plus remboursable. `Payment::$authorized` garde ce qui a été autorisé. Une capture de plus
+  que le montant, de zéro ou dans une autre devise est refusée comme tout passage qui ne s'applique pas.
+- Une colonne `authorized` de `phil_commerce_payment`, nullable, remplie quand une capture dit ce qu'elle a pris ;
+  générez sa migration avec `doctrine:migrations:diff`.
+- Le port `Application\Contract\SellableStock`, étiqueté `phil_commerce.sellable_stock` par l'autoconfiguration :
+  `OrderModifier::review()` demande à chacun si le stock couvre encore les unités de chaque vendable sur les lignes du
+  panier, sans leur configuration, et garde un problème `Unavailable` sur ses lignes quand l'un dit non. Le `Stock` du
+  module de logistique l'implémente. `OrderModifier` reçoit les stocks en neuvième argument, `$stocks`.
+- Une garantie de prix sur une vente différée : `DeferredSales::guaranteePrice(Order, Money, DateTimeImmutable)`
+  plafonne ce que l'acheteur paie pour la commande, le noyau retranchant l'excédent comme une remise sur la commande
+  déjà passée ; une garantie plus tardive remplace la précédente. `amountDue()` ne demande jamais plus que le prix
+  garanti moins ce qui est payé, dépôt compris, et la vente se règle dès que ses paiements atteignent ce prix.
+  `DeferredSale::priceCeiling()`, `payableTotal()` et `guaranteeDiscount()` ; `DeferredSaleRefused::priceCeiling()` pour
+  un plafond qui n'est pas un montant positif dans la devise de la vente. phil/preorders-bundle lui confie le prix
+  garanti : le plus bas total annoncé pour ce qui était déjà commandé, plus ce que l'acheteur a ajouté.
+- Une colonne `price_ceiling` de `phil_commerce_deferred_sale`, nullable, le prix garanti en unités mineures ; générez
+  sa migration avec `doctrine:migrations:diff`.
+- Une exonération de taxe vérifiée sur pièce, gardée avec la commande : `Order::exemptFromTax()` donne au panier la
+  `TaxExemption` de phil/tax, seulement une fois son adresse de facturation connue
+  (`OrderLocked::noBillingAddress()`), et `taxExemption()` la relit. `Order::billingAddress()` et
+  `changeBillingAddress()` tiennent à qui la commande est facturée, une `BillingAddress` d'un nom et d'au plus huit
+  lignes ; une autre adresse, ou aucune, retire l'exonération. Passer la commande fige les deux.
+  `OrderModifier::changeBillingAddress()` et `exemptFromTax()` recalculent.
+- `Order::taxRatesDue()` : les taux encore dus à un instant, moins ceux que lève l'exonération tant qu'elle tient.
+  `TaxOrderProcessor` les retire à l'instant de son horloge, le service `clock` quand il y en a un, donnée comme
+  troisième argument, `$clock`.
+- Un reçu copie l'adresse de facturation de la commande, et son exonération si elle tenait quand la commande a été
+  passée ; `Receipt::billingAddress()` et `taxExemption()`, que gardent ses notes de crédit. `ReceiptPdf` imprime à
+  qui la commande est facturée après les détails, libellé `billed_to`, et l'exonération après le total, avec les taxes
+  qu'elle a levées et le numéro de la pièce, libellé `exemption`.
+- Des colonnes `billing_address` et `tax_exemption` de `phil_commerce_order` et de `phil_commerce_receipt`, en JSON,
+  qui peuvent être nulles ; générez leur migration avec `doctrine:migrations:diff`.
+
+### Modifié
+
+- Exige phil/tax 0.1.1, pour `TaxExemption`.
+
+- La revue du panier marque `Unavailable` une ligne d'un type qu'aucun résolveur ne vend, au lieu de la laisser telle
+  que l'application l'a tarifée : un tel panier n'est plus soumis ni passé tant qu'un résolveur ne vend pas le type ou
+  que la ligne n'est pas retirée. Une application qui ajoute ses propres lignes par `Order::add()` enregistre un
+  `SellableResolver` pour leur type.
+- Accepte `phil/safe-http` 0.4, la version mineure qu'ouvre sa branche principale, en plus de la 0.3.
+
+## 0.5.5-alpha - 2026-12-08
 
 ### Ajouté
 

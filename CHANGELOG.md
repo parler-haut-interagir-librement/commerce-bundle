@@ -6,6 +6,58 @@ All notable changes to `phil/commerce-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.5.6-alpha - 2026-12-11
+
+### Added
+
+- Capturing later, for part or all of an authorization: `Payments::capture(Payment, Money)` asks the gateway of an
+  `Authorized` payment to capture an amount above zero and at most the payment's, through the new port
+  `Application\Port\CapturingGateway`, a `PaymentGateway` with `capture()`; any other gateway, state or amount is
+  refused with `PaymentRefused` (`notCapturable()`, `captureNotSupported()`, `amount()`). Nothing changes until the
+  processor's notification says it captured.
+- A `Captured` notification may carry the amount captured (`PaymentNotification::of()`); a capture for less than the
+  payment's amount lowers `Payment::$amount` to it, so that the rest, released by the processor, is left to pay on the
+  order and is no longer refundable. `Payment::$authorized` keeps what was authorized. A capture of more than the
+  amount, of zero or in another currency is refused like any move that does not apply.
+- A nullable column `authorized` of `phil_commerce_payment`, filled when a capture says what it took; generate its
+  migration with `doctrine:migrations:diff`.
+- The port `Application\Contract\SellableStock`, tagged `phil_commerce.sellable_stock` by autoconfiguration:
+  `OrderModifier::review()` asks every one whether the stock still covers the units of each sellable over the cart's
+  lines, without their configuration, and keeps an `Unavailable` issue on its lines when one says no. The logistics
+  module's `Stock` implements it. `OrderModifier` takes the stocks as its ninth argument, `$stocks`.
+- A price guarantee on a deferred sale: `DeferredSales::guaranteePrice(Order, Money, DateTimeImmutable)` caps what the
+  buyer pays for the order, the core taking the excess off as a discount on the order already placed; a later guarantee
+  replaces the one before. `amountDue()` never asks more than the guaranteed price less what was paid, the deposit
+  included, and the sale settles once its payments reach that price. `DeferredSale::priceCeiling()`, `payableTotal()`
+  and `guaranteeDiscount()`; `DeferredSaleRefused::priceCeiling()` for a ceiling that is not a positive amount in the
+  sale's currency. phil/preorders-bundle hands it the price guaranteed: the lowest total announced for what was already
+  ordered, plus what the buyer added.
+- A nullable column `price_ceiling` of `phil_commerce_deferred_sale`, the guaranteed price in minor units; generate its
+  migration with `doctrine:migrations:diff`.
+- A tax exemption verified on a proof, kept with the order: `Order::exemptFromTax()` gives the cart the `TaxExemption`
+  of phil/tax, only once its billing address is known (`OrderLocked::noBillingAddress()`), and `taxExemption()` reads
+  it back. `Order::billingAddress()` and `changeBillingAddress()` hold who the order is billed to, a
+  `BillingAddress` of a name and at most eight lines; another address, or none, withdraws the exemption. Placing the
+  order freezes both. `OrderModifier::changeBillingAddress()` and `exemptFromTax()` recompute.
+- `Order::taxRatesDue()`: the rates still due at an instant, less those the exemption lifts while it holds.
+  `TaxOrderProcessor` drops them at the instant of its clock, the `clock` service when there is one, given as its third
+  argument, `$clock`.
+- A receipt copies the order's billing address, and its exemption if it held when the order was placed;
+  `Receipt::billingAddress()` and `taxExemption()`, kept by its credit notes. `ReceiptPdf` prints who the order is
+  billed to after the details, label `billed_to`, and the exemption after the total, with the taxes it lifted and the
+  proof's number, label `exemption`.
+- Nullable columns `billing_address` and `tax_exemption` of `phil_commerce_order` and of `phil_commerce_receipt`, in
+  JSON; generate their migration with `doctrine:migrations:diff`.
+
+### Changed
+
+- Requires phil/tax 0.1.1, for `TaxExemption`.
+
+- The cart review marks `Unavailable` a line of a type no resolver sells, instead of leaving it as the application
+  priced it: such a cart is no longer quoted nor placed until a resolver sells the type or the line is removed. An
+  application that adds lines of its own with `Order::add()` registers a `SellableResolver` for their type.
+- Accepts `phil/safe-http` 0.4, the minor version its main branch opens, as well as 0.3.
+
 ## 0.5.5-alpha - 2026-12-08
 
 ### Added
