@@ -1,10 +1,10 @@
 # Extension points
 
-Seventeen ports. Modules and the application plug into the ten that autoconfiguration tags, which `OrderModifier`,
-`Payments`, `LineOptions`, `OptionDraws`, `DeferredSales` and `DocumentRegister` read; the other seven are aliases,
+Eighteen ports. Modules and the application plug into the ten that autoconfiguration tags, which `OrderModifier`,
+`Payments`, `LineOptions`, `OptionDraws`, `DeferredSales` and `DocumentRegister` read; the other eight are aliases,
 which the application points to its own adapters or leaves on the bundle's (see [installation.md](installation.md)).
-`StockCommitments`, `SellableStock`, `DocumentTypes`, `DocumentSeries`, `PaymentLock`, `TransitionForcing` and
-`OrderShipments` live in `Phil\CommerceBundle\Application\Contract`, the others in
+`StockCommitments`, `SellableStock`, `DocumentTypes`, `DocumentSeries`, `PaymentLock`, `TransitionForcing`,
+`OrderShipments` and `DocumentLogos` live in `Phil\CommerceBundle\Application\Contract`, the others in
 `Phil\CommerceBundle\Application\Port`. The storage contracts of the domain, the events and what a returns module
 builds on follow them.
 
@@ -15,6 +15,8 @@ builds on follow them.
 | `OrderProcessor` | `phil_commerce.order_processor` | `OrderModifier`, after each change | Recomputes one type of adjustment |
 | `PaymentGateway` | `phil_commerce.payment_gateway` | `Payments` | One payment processor |
 | `CapturingGateway` | `phil_commerce.payment_gateway` | `Payments` | A processor that authorizes first and captures later |
+| `OffSessionGateway` | `phil_commerce.payment_gateway` | `Payments` | A processor that charges a saved method without the buyer |
+| `DeclaresCapabilities` | none: a gateway implements it | `Payments` | What a gateway's processor, as configured, can do |
 | `SellableAvailability` | `phil_commerce.sellable_availability` | `OrderModifier`, at each line added and each change of channel; `SellableOffers`, for the pages | What a channel offers of something |
 | `SellableOptions` | `phil_commerce.sellable_options` | `LineOptions`, for `OrderModifier` and `OptionSupplementProcessor` | The options of what is sold |
 | `OptionDrawer` | `phil_commerce.option_drawer` | `OptionDraws`, once the order is paid | Draws an option's value for one unit |
@@ -28,6 +30,7 @@ builds on follow them.
 | `PaymentLock` | — (alias; `DoctrinePaymentLock` with DoctrineBundle) | `Refunds::grant()` | Holds a payment for one refund at a time |
 | `TransitionForcing` | — (alias; `DenyForcing` by default) | `OrderLifecycle::force()` | Who may force an order outside its transitions |
 | `OrderShipments` | — (alias; `UnknownShipments` by default) | the modules, a returns module first | When an order, or one of its lines, left the store |
+| `DocumentLogos` | — (alias; `ConfiguredDocumentLogos` by default) | `ReceiptPdf` | The bytes of a logo an issuer names |
 
 ## `SellableResolver`
 
@@ -170,6 +173,28 @@ Invariants:
   a notification without an amount captures the whole payment.
 - **Capture once**: a capture asked again for the same payment must not take the money twice. Hand the processor a
   key of the payment's own, such as `capture-<payment id>`, as its idempotency key.
+
+## `OffSessionGateway`
+
+A `PaymentGateway` that charges a payment method the buyer saved, without them, tagged as one.
+
+| Method | Contract |
+|---|---|
+| `chargeOffSession(Payment $payment, Order $order, SavedPaymentMethod $saved): PaymentStart` | Asks the processor to charge the saved method for the payment's amount, and answers its reference of the payment |
+
+Invariants:
+
+- **Called for a new payment of a placed order**, for an amount `Payments::chargeOffSession()` checked.
+- **Answer the reference even when the processor declines**: a card refused, or one that asks for authentication,
+  still names a payment its notification fails. Throw only when the processor created nothing.
+- **Charge once**: charged again for the same payment, it must not take the money twice. Hand the processor a key of
+  the payment's own, such as `payment-<payment id>`, as its idempotency key.
+
+## `DeclaresCapabilities`
+
+What a gateway's processor, as configured, can do: `capabilities(): GatewayCapabilities`. `Payments` refuses a partial
+refund, a capture, a partial capture or a charge without the buyer that the gateway does not declare, before asking
+it. A gateway that does not implement it is read by its ports ([Payments](payments.md#what-a-gateway-can-do)).
 
 ## `StockCommitments`
 
@@ -459,6 +484,17 @@ final readonly class ParcelShipments implements OrderShipments
 services:
     Phil\CommerceBundle\Application\Contract\OrderShipments: '@App\Logistics\ParcelShipments'
 ```
+
+## `DocumentLogos`
+
+| Method | Contract |
+|---|---|
+| `logo(string $name): ?string` | The bytes of the JPEG or PNG file of the logo an issuer names; `null` for a name it does not know |
+
+Invariants: a name it does not know prints the receipt without a logo; a logo it knows but cannot read throws, so
+that a receipt never loses its logo unnoticed. `ConfiguredDocumentLogos` reads the files of
+`phil_commerce.receipts.logos`; an application keeping a channel's logo with its settings aliases its own
+([receipts.md](receipts.md#the-pdf-invoice)).
 
 ## Storage contracts of the new records
 

@@ -1,13 +1,13 @@
-<!-- phil-dev source-sha256=d57c1e9521ddf908721c678fafefb2f284f09c8afaf237cc5af63a8e54967856 -->
+<!-- phil-dev source-sha256=ec7f092736c7d5a527136f51c487396801f63b0358f80b9220727bb971bbf2c9 -->
 # Points d'extension
 
-Dix-sept ports. Les modules et l'application se branchent aux dix que l'autoconfiguration étiquette, que lisent
-`OrderModifier`, `Payments`, `LineOptions`, `OptionDraws`, `DeferredSales` et `DocumentRegister` ; les sept autres sont
+Dix-huit ports. Les modules et l'application se branchent aux dix que l'autoconfiguration étiquette, que lisent
+`OrderModifier`, `Payments`, `LineOptions`, `OptionDraws`, `DeferredSales` et `DocumentRegister` ; les huit autres sont
 des alias, que l'application fait pointer vers ses propres adaptateurs ou laisse sur ceux du bundle (voyez
 [installation.md](installation.md)). `StockCommitments`, `SellableStock`, `DocumentTypes`, `DocumentSeries`,
-`PaymentLock`, `TransitionForcing` et `OrderShipments` vivent dans `Phil\CommerceBundle\Application\Contract`, les
-autres dans `Phil\CommerceBundle\Application\Port`. Les contrats de stockage du domaine, les événements et ce sur quoi
-s'appuie un module de retours les suivent.
+`PaymentLock`, `TransitionForcing`, `OrderShipments` et `DocumentLogos` vivent dans
+`Phil\CommerceBundle\Application\Contract`, les autres dans `Phil\CommerceBundle\Application\Port`. Les contrats de
+stockage du domaine, les événements et ce sur quoi s'appuie un module de retours les suivent.
 
 | Port | Étiquette | Utilisé par | But |
 |---|---|---|---|
@@ -16,6 +16,8 @@ s'appuie un module de retours les suivent.
 | `OrderProcessor` | `phil_commerce.order_processor` | `OrderModifier`, après chaque changement | Recalcule un type d'ajustement |
 | `PaymentGateway` | `phil_commerce.payment_gateway` | `Payments` | Un processeur de paiement |
 | `CapturingGateway` | `phil_commerce.payment_gateway` | `Payments` | Un processeur qui autorise d'abord et capture plus tard |
+| `OffSessionGateway` | `phil_commerce.payment_gateway` | `Payments` | Un processeur qui prélève un moyen enregistré sans l'acheteur |
+| `DeclaresCapabilities` | aucune : une passerelle l'implémente | `Payments` | Ce que peut faire le processeur d'une passerelle, tel qu'il est configuré |
 | `SellableAvailability` | `phil_commerce.sellable_availability` | `OrderModifier`, à chaque ligne ajoutée et à chaque changement de canal ; `SellableOffers`, pour les pages | Ce qu'un canal offre de quelque chose |
 | `SellableOptions` | `phil_commerce.sellable_options` | `LineOptions`, pour `OrderModifier` et `OptionSupplementProcessor` | Les options de ce qui est vendu |
 | `OptionDrawer` | `phil_commerce.option_drawer` | `OptionDraws`, une fois la commande payée | Tire la valeur d'une option pour une unité |
@@ -29,6 +31,7 @@ s'appuie un module de retours les suivent.
 | `PaymentLock` | — (alias ; `DoctrinePaymentLock` avec DoctrineBundle) | `Refunds::grant()` | Tient un paiement pour un seul remboursement à la fois |
 | `TransitionForcing` | — (alias ; `DenyForcing` par défaut) | `OrderLifecycle::force()` | Qui peut forcer une commande hors de ses transitions |
 | `OrderShipments` | — (alias ; `UnknownShipments` par défaut) | les modules, un module de retours en premier | Quand une commande, ou l'une de ses lignes, a quitté la boutique |
+| `DocumentLogos` | — (alias ; `ConfiguredDocumentLogos` par défaut) | `ReceiptPdf` | Les octets d'un logo que nomme un émetteur |
 
 ## `SellableResolver`
 
@@ -173,6 +176,29 @@ Invariants :
   une notification sans montant capture le paiement entier.
 - **Capturez une fois** : une capture redemandée pour le même paiement ne doit pas prendre l'argent deux fois. Donnez
   au processeur une clé propre au paiement, comme `capture-<id du paiement>`, comme clé d'idempotence.
+
+## `OffSessionGateway`
+
+Une `PaymentGateway` qui prélève un moyen de paiement que l'acheteur a enregistré, sans lui, étiquetée comme telle.
+
+| Méthode | Contrat |
+|---|---|
+| `chargeOffSession(Payment $payment, Order $order, SavedPaymentMethod $saved): PaymentStart` | Demande au processeur de prélever le moyen enregistré pour le montant du paiement, et répond sa référence du paiement |
+
+Invariants :
+
+- **Appelée pour un paiement neuf d'une commande passée**, pour un montant que `Payments::chargeOffSession()` a vérifié.
+- **Répondre la référence même quand le processeur refuse** : une carte refusée, ou qui demande une authentification,
+  nomme encore un paiement que sa notification fait échouer. Ne lever que si le processeur n'a rien créé.
+- **Prélever une fois** : prélevé de nouveau pour le même paiement, il ne doit pas prendre l'argent deux fois. Donner
+  au processeur une clé propre au paiement, comme `payment-<id du paiement>`, pour clé d'idempotence.
+
+## `DeclaresCapabilities`
+
+Ce que peut faire le processeur d'une passerelle, tel qu'il est configuré : `capabilities(): GatewayCapabilities`.
+`Payments` refuse un remboursement partiel, une capture, une capture partielle ou un prélèvement sans l'acheteur que la
+passerelle ne déclare pas, avant de le lui demander. Une passerelle qui ne l'implémente pas est lue par ses ports
+([Paiements](payments.md#ce-que-peut-faire-une-passerelle)).
 
 ## `StockCommitments`
 
@@ -468,6 +494,17 @@ final readonly class ParcelShipments implements OrderShipments
 services:
     Phil\CommerceBundle\Application\Contract\OrderShipments: '@App\Logistics\ParcelShipments'
 ```
+
+## `DocumentLogos`
+
+| Méthode | Contrat |
+|---|---|
+| `logo(string $name): ?string` | Les octets du fichier JPEG ou PNG du logo que nomme un émetteur ; `null` pour un nom qu'il ne connaît pas |
+
+Invariants : un nom qu'il ne connaît pas imprime le reçu sans logo ; un logo qu'il connaît mais ne peut pas lire lève
+une exception, pour qu'un reçu ne perde jamais son logo sans qu'on le voie. `ConfiguredDocumentLogos` lit les fichiers
+de `phil_commerce.receipts.logos` ; une application qui garde le logo d'un canal avec ses réglages fait un alias vers
+le sien ([receipts.md](receipts.md#la-facture-pdf)).
 
 ## Contrats de stockage des nouveaux enregistrements
 

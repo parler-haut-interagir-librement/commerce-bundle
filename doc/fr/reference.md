@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=640443b9c466f920a7f3fbee895ef517d49ac705dc1203d40f5d38e4a672eda9 -->
+<!-- phil-dev source-sha256=9c22d2a17caaf395b5dc8358fba543268fe127ac9dce050eac3f0edd1c6388a1 -->
 # Référence
 
 Chaque type public du bundle, par couche, et les parties de la conception qui ne sont pas encore commencées. Les
@@ -9,12 +9,13 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 
 | Type | Nature | Rôle | État |
 |---|---|---|---|
-| `Model\Channel` | `final class`, entité Doctrine | Un site ou un point de vente : les domaines, la devise, la locale, le thème, la zone de taxe | Implémenté et testé |
+| `Model\Channel` | `final class`, entité Doctrine | Un site ou un point de vente : les domaines, la devise, la locale, le thème, la zone de taxe, les moyens de paiement et modes de livraison qu'il permet, son propre émetteur | Implémenté et testé |
 | `Repository\ChannelRepository` | interface | Trouve et stocke les canaux | Implémenté par `DoctrineChannelRepository` |
 | `Exception\UnknownChannel`, `Exception\NotSoldThere` | `final class`, `DomainError` | Aucun canal ouvert pour l'hôte ou le code ; un article vendable hors de la sélection du canal | Implémenté et testé |
+| `Exception\MethodNotOffered` | `final class`, `DomainError` | Un mode de livraison que le canal de la commande n'offre pas | Implémenté et testé |
 | `Model\Order` | `final class`, entité Doctrine | Les lignes, les ajustements, la zone de taxe, le canal, le groupe de clients, les codes de promotion, le moyen de paiement, les problèmes d'un panier, l'état, la version ; les totaux calculés | Implémenté et testé |
 | `Order\OrderState` | énumération adossée à une chaîne | `Cart`, `Quoted`, `Placed`, `Cancelled` | Implémenté et testé |
-| `ValueObject\CartIssue`, `Order\CartIssueKind` | `final readonly class` ; énumération adossée à une chaîne | Un problème gardé sur un panier jusqu'à sa résolution : `PriceChanged`, `Unavailable`, `PaymentMethodWithdrawn` | Implémenté et testé |
+| `ValueObject\CartIssue`, `Order\CartIssueKind` | `final readonly class` ; énumération adossée à une chaîne | Un problème gardé sur un panier jusqu'à sa résolution : `PriceChanged`, `Unavailable`, `PaymentMethodWithdrawn`, `DeliveryMethodWithdrawn` | Implémenté et testé |
 | `Model\Quote`, `Order\QuoteState` | `final class`, entité Doctrine ; énumération | Une soumission, `Pending`, `Accepted`, `Declined` | Implémenté et testé |
 | `Exception\QuoteRefused` | `final class`, `DomainError` | Une soumission inconnue, répondue ou expirée ; une commande dont le reçu est émis | Implémenté et testé |
 | `Repository\QuoteRepository` | interface | Les soumissions | Implémenté par `DoctrineQuoteRepository` |
@@ -32,12 +33,15 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `Payment\OrderPaymentState` | énumération adossée à une chaîne | Non payée, partiellement payée, payée, partiellement remboursée, remboursée | Implémenté et testé |
 | `ValueObject\PaymentNotification` | `final readonly class` | Une notification vérifiée | Implémenté et testé |
 | `ValueObject\PaymentStart` | `final readonly class` | La référence du processeur, et une page ou un secret client | Implémenté et testé |
+| `ValueObject\SavedPaymentMethod` | `final readonly class` | Un moyen de paiement enregistré chez le processeur, par ses références | Implémenté et testé |
+| `Payment\GatewayCapability` | énumération adossée à une chaîne | Ce que peut faire un processeur : rembourser, en partie, capturer plus tard, en partie, prélever sans l'acheteur | Implémenté et testé |
+| `ValueObject\GatewayCapabilities` | `final readonly class` | Les capacités d'une passerelle | Implémenté et testé |
 | `ValueObject\OrderPayments` | `final readonly class` | Les paiements d'une commande additionnés | Implémenté et testé |
 | `Repository\PaymentRepository` | interface | Trouve et stocke les paiements | Implémenté par `DoctrinePaymentRepository` |
 | `Exception\PaymentRefused` | `final class`, `DomainError` | Un paiement qui ne peut pas être commencé, remboursé ou avancé | Implémenté et testé |
 | `Model\Receipt` | `final class`, entité Doctrine | Un reçu ou une note de crédit, jamais modifié | Implémenté et testé |
 | `Receipt\DocumentKind` | énumération adossée à une chaîne | `Receipt`, `CreditNote` | Implémenté et testé |
-| `ValueObject\Issuer` | `final readonly class` | Le nom, l'adresse, les numéros d'inscription | Implémenté et testé |
+| `ValueObject\Issuer` | `final readonly class` | Le nom, l'adresse, les numéros d'inscription, les coordonnées, le nom du logo | Implémenté et testé |
 | `Repository\ReceiptRepository` | interface | Trouve et stocke les reçus et les notes de crédit | Implémenté par `DoctrineReceiptRepository` |
 | `Exception\ReceiptRefused` | `final class`, `DomainError` | Un reçu ou une note de crédit qui ne peut pas être émis | Implémenté et testé |
 | `Exception\InvalidNotification` | `final class`, `DomainError` | Une notification à laquelle sa passerelle ne peut pas se fier ou qu'elle ne peut pas lire | Implémenté et testé |
@@ -99,6 +103,8 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `SecretToken` | `final class` | Le secret d'un lien, montré une fois, stocké sous forme de SHA-256 | Implémenté et testé |
 | `OrderModifier` | `final readonly class` | Change une commande par les ports et la recalcule ; revoit un panier, qu'il ne passe que sans problème | Implémenté et testé |
 | `PaymentMethods` | `final readonly class` | Les moyens de paiement acceptés maintenant : celui d'une passerelle, ou payé hors ligne | Implémenté et testé |
+| `ChannelMethods` | `final readonly class` | Les moyens de paiement et modes de livraison que permet le canal d'une commande parmi ceux de la boutique | Implémenté et testé |
+| `Contract\DocumentLogos` | port | Les octets d'un logo que nomme un émetteur | Implémenté et testé |
 | `SellableOffers` | `final readonly class` | Ce qu'un canal offre d'un article vendable, la réponse la plus stricte de chaque sélection | Implémenté et testé |
 | `TaxOrderProcessor` | `final readonly class`, `OrderProcessor` | Taxe chaque ligne avec ses options, après ses promotions, moins les taux que lève l'exonération | Implémenté et testé |
 | `LineOptions` | `final readonly class` | Les options d'une référence, tirées du `SellableOptions` de son type | Implémenté et testé |
@@ -109,10 +115,12 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `ConfiguredTaxRates` | `final readonly class`, `TaxRateResolver` | Les taux de `phil_commerce.tax_rates` | Implémenté et testé |
 | `Channels` | `final readonly class` | Le canal d'une requête, les commandes qu'ouvre un canal | Implémenté et testé |
 | `Port\SellableAvailability` | port | Ce qu'un canal offre de quelque chose : listé, par lien direct seulement ou caché ; commandable ou non ; avec prix ou non | Le catalogue l'implémente |
-| `Payments` | `final readonly class` | Commence les paiements, applique les notifications, demande les captures et les remboursements, additionne une commande | Implémenté et testé |
+| `Payments` | `final readonly class` | Commence les paiements, prélève sans l'acheteur les moyens enregistrés, applique les notifications, demande les captures et les remboursements, additionne une commande | Implémenté et testé |
 | `NotificationOutcome` | énumération adossée à une chaîne | Appliquée, déjà appliquée, refusée, paiement inconnu, ignorée | Implémenté et testé |
 | `Port\PaymentGateway` | port | Un processeur de paiement | L'application l'implémente |
 | `Port\CapturingGateway` | port | Un processeur qui autorise d'abord et capture plus tard | L'application ou un paquet par processeur l'implémente |
+| `Port\OffSessionGateway` | port | Un processeur qui prélève un moyen enregistré sans l'acheteur | L'application ou un paquet par processeur l'implémente |
+| `Port\DeclaresCapabilities` | port | Ce que peut faire le processeur d'une passerelle, tel qu'il est configuré | Une passerelle l'implémente |
 | `Receipts` | `final readonly class` | Émet les reçus et les notes de crédit | Implémenté et testé |
 | `Quotes` | `final readonly class` | Émet, accepte et refuse les soumissions | Implémenté et testé |
 | `OrderAmendments` | `final readonly class` | Rouvre une commande passée sans reçu ; ce qui a été payé en trop | Implémenté et testé |
@@ -137,7 +145,8 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `Doctrine\DoctrineReceiptRepository` | `final readonly class`, `ReceiptRepository` | Les reçus par le gestionnaire d'entités | Implémenté et testé |
 | `Doctrine\DoctrineQuoteRepository` | `final readonly class`, `QuoteRepository` | Les soumissions par le gestionnaire d'entités | Implémenté et testé |
 | `Doctrine\DoctrineDeferredSaleRepository` | `final readonly class`, `DeferredSaleRepository` | Une vente par le gestionnaire d'entités ; les soldes échus par DBAL | Implémenté et testé |
-| `Pdf\ReceiptPdf` | `final readonly class` | Un reçu ou une note de crédit sous forme de facture PDF | Implémenté et testé |
+| `Pdf\ReceiptPdf` | `final readonly class` | Un reçu ou une note de crédit sous forme de facture PDF, le logo de l'émetteur en haut | Implémenté et testé |
+| `Pdf\ConfiguredDocumentLogos` | `final readonly class` | Les logos de `phil_commerce.receipts.logos`, lus dans leurs fichiers | Implémenté et testé |
 | `Doctrine\DoctrineDocumentNumbering` | `final readonly class`, `DocumentNumbering` | Une rangée par série, verrouillée jusqu'à la fin de la transaction | Implémenté et testé |
 | `Doctrine\DoctrinePaymentLock` | `final readonly class`, `PaymentLock` | La rangée du paiement verrouillée jusqu'à la fin de la transaction, sa version vérifiée, ses remboursements lus par une lecture verrouillante | Implémenté et testé |
 | `Doctrine\Entity\DocumentSequence` | `final class`, entité Doctrine | Le dernier numéro d'une série | Implémenté et testé |

@@ -6,6 +6,59 @@ All notable changes to `phil/commerce-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.5.7-alpha - 2026-12-15
+
+### Added
+
+- Charging a saved payment method without the buyer (v2-038): `Payments::chargeOffSession(Order, SavedPaymentMethod,
+  DateTimeImmutable, ?Money)` creates a payment of the placed order, for what is left to pay or a part of it, and asks
+  the gateway of the saved method, through the new port `Application\Port\OffSessionGateway`, a `PaymentGateway` with
+  `chargeOffSession()`. Its state comes from the processor's notifications: a declined charge fails it and frees its
+  share. `SavedPaymentMethod` holds the method and the processor's references of the customer and of the payment
+  method; `PaymentRefused::offSessionNotSupported()` refuses a gateway without the port.
+- Declared capabilities: a gateway implementing the new port `Application\Port\DeclaresCapabilities` answers a
+  `GatewayCapabilities` of `GatewayCapability` cases (`Refund`, `PartialRefund`, `DelayedCapture`, `PartialCapture`,
+  `OffSessionCharge`), and `Payments` refuses what it does not declare before asking it, with
+  `PaymentRefused::notDeclared()`. A gateway that declares nothing is read by its ports, as before.
+  `Payments::capabilities(string $method)` gives what the gateway of a method does.
+- Payment and delivery methods per channel: `Channel::acceptPaymentsBy()` and `deliverBy()` name the methods a channel
+  allows among the store's — `null`, the default, for every one, `[]` for none —, read back with `paymentMethods()`,
+  `deliveryMethods()`, `acceptsPaymentBy()` and `deliversBy()`. The service `ChannelMethods`, registered with
+  DoctrineBundle, answers for an order's channel; an order without a channel, or of a channel no longer stored, keeps
+  the store's methods.
+- `OrderModifier::chooseDeliveryMethod()` refuses a method the order's channel does not offer with the new
+  `MethodNotOffered`; `OrderModifier::review()` keeps a `PaymentMethodWithdrawn` issue on a payment method the channel
+  no longer accepts, and the new `CartIssueKind::DeliveryMethodWithdrawn` (`CartIssue::deliveryMethodWithdrawn()`,
+  `$deliveryMethod`) on a delivery method it no longer offers, resolved by `Order::chooseDeliveryMethod()`.
+  `OrderModifier` takes `ChannelMethods` as its tenth argument, `$channelMethods`.
+- `Payments::start()` and `declareOffline()` refuse a method the order's channel does not accept with
+  `PaymentRefused::notAcceptedThere()`, before a payment is created; `Payments` takes `ChannelMethods` as its last
+  argument, `$channelMethods`.
+- Documents per channel: `Channel::issueDocumentsAs(?Issuer)` and `documentIssuer()`. `Receipts` issues the receipt of
+  an order under its channel's issuer when the channel has one, under `phil_commerce.receipts.issuer` otherwise; it
+  takes the `ChannelRepository` as its last argument, `$channels`.
+- An issuer's contact lines and logo: `Issuer::of()` takes `$contact`, the lines printed under the address — a
+  telephone, an email, a website —, and `$logo`, a name of 1 to 64 visible ASCII characters; the configuration takes
+  `receipts.issuer.contact` and `receipts.issuer.logo`. An issuer stored before them is read without them.
+- `ReceiptPdf` prints the contact lines under the address, and the issuer's logo at the top right, a JPEG or a PNG
+  fitted into 144 by 54 points. Its bytes come from the new port `Application\Contract\DocumentLogos`, an alias of
+  `Infrastructure\Pdf\ConfiguredDocumentLogos`, which reads the files of the new `receipts.logos` and throws when a
+  configured file cannot be read; `ReceiptPdf` takes it as its last argument, `$logos`.
+- Three nullable JSON columns of `phil_commerce_channel`: `payment_methods`, `delivery_methods` and `document_issuer`;
+  generate their migration with `doctrine:migrations:diff`. An issue of the `issues` column of `phil_commerce_order`
+  now holds `delivery_method`; one kept before it is read without it.
+
+### Changed
+
+- Accepts `phil/ddd-bundle` 0.4, the minor version its main branch opens, as well as 0.3.
+- Accepts `phil/money` 0.2, the minor version its main branch opens, as well as 0.1.
+
+### Security
+
+- Requires `phil/safe-http` 0.5.0-alpha, released beside this version with its security fixes (credentials kept on the
+  first origin across redirects, host lookup bounded by the timeout); earlier versions are no longer accepted. A host
+  that resolves to no address now fails as unreachable rather than refused.
+
 ## 0.5.6-alpha - 2026-12-11
 
 ### Added

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phil\CommerceBundle\Domain\Exception;
 
 use DomainException;
+use Phil\CommerceBundle\Domain\Payment\GatewayCapability;
 use Phil\CommerceBundle\Domain\Payment\PaymentEvent;
 use Phil\CommerceBundle\Domain\Payment\PaymentState;
 use Phil\DddBundle\Domain\Exception\DomainError;
@@ -42,6 +43,21 @@ final class PaymentRefused extends DomainException implements DomainError
     public static function captureNotSupported(string $method): self
     {
         return new self(\sprintf('The gateway of the method "%s" captures its payments itself: none is captured later.', $method));
+    }
+
+    public static function notAcceptedThere(string $method, ?string $channel): self
+    {
+        return new self(\sprintf('The payment method "%s" is not accepted through %s.', $method, $channel ?? 'an order without a channel'));
+    }
+
+    public static function offSessionNotSupported(string $method): self
+    {
+        return new self(\sprintf('The gateway of the method "%s" charges no saved payment method without the buyer.', $method));
+    }
+
+    public static function notDeclared(string $method, GatewayCapability $capability): self
+    {
+        return new self(\sprintf('The gateway of the method "%s" does not declare the capability "%s".', $method, $capability->value));
     }
 
     public static function unknownMethod(string $method): self
