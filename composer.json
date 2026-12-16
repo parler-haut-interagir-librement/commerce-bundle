@@ -20,10 +20,10 @@
         "ext-sodium": "*",
         "doctrine/dbal": "^4.6",
         "doctrine/orm": "^3.8",
-        "phil/ddd-bundle": "^0.3@dev || ^0.4@dev",
+        "phil/ddd-bundle": "^0.4.1@dev",
         "phil/money": "^0.1@dev || ^0.2@dev",
-        "phil/paged-media": "^0.1.2@dev",
-        "phil/safe-http": "^0.5@dev",
+        "phil/paged-media": "^0.2@dev",
+        "phil/safe-http": "^0.5.1@dev",
         "phil/tax": "^0.1.1@dev",
         "psr/clock": "^1.0",
         "psr/log": "^3.0",
@@ -31,9 +31,9 @@
         "symfony/config": "^8.2",
         "symfony/dependency-injection": "^8.2",
         "symfony/event-dispatcher-contracts": "^3.8",
-        "symfony/http-foundation": "^8.2",
+        "symfony/http-foundation": "^8.2.2",
         "symfony/uid": "^8.2",
-        "symfony/workflow": "^8.2"
+        "symfony/workflow": "^8.2.2"
     },
     "require-dev": {
         "ext-zlib": "*",
@@ -43,7 +43,7 @@
         "symfony/console": "^8.2",
         "symfony/event-dispatcher": "^8.2",
         "symfony/framework-bundle": "^8.2",
-        "symfony/http-kernel": "^8.2",
+        "symfony/http-kernel": "^8.2.2",
         "symfony/process": "^8.2"
     },
     "minimum-stability": "dev",

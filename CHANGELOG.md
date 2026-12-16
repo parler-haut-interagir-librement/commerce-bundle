@@ -6,6 +6,21 @@ All notable changes to `phil/commerce-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.5.8-alpha - 2026-12-16
+
+### Security
+
+- `Payments::chargeOffSession()` refuses, with `PaymentRefused::notAcceptedThere()`, a saved method the order's channel
+  does not accept, as `start()` and `declareOffline()` do: a saved method a channel does not name could still be
+  charged on its orders.
+- Requires `symfony/http-foundation` and `symfony/workflow` 8.2.2: the security releases of Symfony of 2026-12-16 fix
+  the advisories on the earlier versions, which are no longer accepted. The advisories fixed: `symfony/http-foundation`
+  `CVE-2026-149603` (high), `CVE-2026-149628` (high), `CVE-2026-151726` (high), `CVE-2026-149601`, `CVE-2026-149602`,
+  `CVE-2026-149622`, `CVE-2026-151222` and `CVE-2026-150267`; `symfony/workflow` `CVE-2026-151742`.
+- Requires `phil/ddd-bundle` 0.4.1-alpha, its latest security release; earlier versions are no longer accepted.
+- Requires `phil/paged-media` 0.2.0-alpha, its latest security release; earlier versions are no longer accepted.
+- Requires `phil/safe-http` 0.5.1-alpha, its latest security release; earlier versions are no longer accepted.
+
 ## 0.5.7-alpha - 2026-12-15
 
 ### Added

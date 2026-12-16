@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=1f8c844dfb24c7c04be0c25c06b2f7f22ca857f7c548dfedc085f2c2842d6990 -->
+<!-- phil-dev source-sha256=d67a731a56197304ce4bb20e9939fc4e4ee0a462a42a0e860b9c09c32ef26b52 -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,24 @@
 Tous les changements notables de `phil/commerce-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.5.8-alpha - 2026-12-16
+
+### Sécurité
+
+- `Payments::chargeOffSession()` refuse, par `PaymentRefused::notAcceptedThere()`, un moyen enregistré que le canal de
+  la commande n'accepte pas, comme `start()` et `declareOffline()` : un moyen enregistré qu'un canal ne nomme pas
+  pouvait encore être prélevé sur ses commandes.
+- Exige `symfony/http-foundation` et `symfony/workflow` en 8.2.2 : les versions de sécurité de Symfony du 2026-12-16
+  corrigent les avis sur les versions antérieures, qui ne sont plus acceptées. Les avis corrigés :
+  `symfony/http-foundation` `CVE-2026-149603` (élevé), `CVE-2026-149628` (élevé), `CVE-2026-151726` (élevé),
+  `CVE-2026-149601`, `CVE-2026-149602`, `CVE-2026-149622`, `CVE-2026-151222` et `CVE-2026-150267` ; `symfony/workflow`
+  `CVE-2026-151742`.
+- Exige `phil/ddd-bundle` 0.4.1-alpha, sa dernière version de sécurité ; les versions antérieures ne sont plus
+  acceptées.
+- Exige `phil/paged-media` 0.2.0-alpha, sa dernière version de sécurité ; les versions antérieures ne sont plus
+  acceptées.
+- Exige `phil/safe-http` 0.5.1-alpha, sa dernière version de sécurité ; les versions antérieures ne sont plus acceptées.
 
 ## 0.5.7-alpha - 2026-12-15
 
