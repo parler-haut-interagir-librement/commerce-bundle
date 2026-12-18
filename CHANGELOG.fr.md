@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=d67a731a56197304ce4bb20e9939fc4e4ee0a462a42a0e860b9c09c32ef26b52 -->
+<!-- phil-dev source-sha256=8c021362cdf3f28d362856aa079b4e636335fefc453d2353df7b43cde3372256 -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,14 @@
 Tous les changements notables de `phil/commerce-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.6.0-alpha - 2026-12-18
+
+### Modifié
+
+- Exige `phil/ddd` 0.1 et `phil/ddd-bundle` 0.5 : les erreurs, identifiants et événements du domaine du bundle
+  viennent de `Phil\Ddd\…` (`DomainError`, `InvalidValue`…) au lieu de `Phil\DddBundle\Domain\…`, sans alias. Une
+  application qui les attrape sous leurs anciens noms change ses `use`.
 
 ## 0.5.8-alpha - 2026-12-16
 
