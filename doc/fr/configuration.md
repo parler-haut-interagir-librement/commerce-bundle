@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=56eb78d1474d4eb58f6a50a989d40e633c5c1050d195b7cb916c1d8728f7a2f1 -->
+<!-- phil-dev source-sha256=b6e0ca1642ef5c512b036f0f9b858de414db1cb30a107fa98e2f195182c13ac0 -->
 # Référence de la configuration
 
 L'alias de l'extension est `phil_commerce`. Ses clés sont la table des taux de taxe, les reçus, les types de documents, les
@@ -82,6 +82,8 @@ phil_commerce:
 | `Phil\CommerceBundle\Application\GiftWrapping` (public) | L'emballage de `gift_wrapping` ; étiqueté `phil_commerce.order_processor` |
 | `phil_commerce.order_workflow` (public) | La machine à états `phil_commerce_order`, sur `OrderMarkingStore` et sur le répartiteur d'événements quand il y en a un ; ajoutée à `workflow.registry` quand il y en a un |
 | `Phil\CommerceBundle\Application\OrderLifecycle` (public) | Fait avancer, journalise et force les commandes, fixe leurs statuts, annonce `OrderStateForced` et `OrderCancelled` par le répartiteur d'événements quand il y en a un |
+| `Phil\CommerceBundle\Application\OrderFreeze` (public) | Si une commande est tenue telle quelle, d'après les services étiquetés `phil_commerce.frozen_orders` ([orders.md](orders.md#une-commande-gelée)) |
+| `Phil\CommerceBundle\Infrastructure\Workflow\FrozenOrderGuard` | Ferme la transition `reopen` du workflow à une commande gelée |
 | `Phil\CommerceBundle\Application\DenyForcing`, avec l'alias `TransitionForcing` | Personne ne force une commande tant que l'application n'a pas créé l'alias vers le sien |
 | `Phil\CommerceBundle\Application\UnknownShipments`, avec l'alias (public) `OrderShipments` | Aucune commande n'est connue comme partie tant qu'un module de logistique ou l'application n'a pas créé l'alias vers le sien |
 | `Phil\CommerceBundle\Application\CoreDocumentTypes` | Les reçus, les notes de crédit et `document_types` ; étiqueté `phil_commerce.document_types` |
@@ -91,6 +93,7 @@ phil_commerce:
 | `Phil\CommerceBundle\Application\OrderChanges` (public) | Avec DoctrineBundle seulement : les changements des commandes passées |
 | `Phil\CommerceBundle\Application\OrderExpiry` (public) | Avec DoctrineBundle seulement : le balayage des commandes impayées |
 | `Phil\CommerceBundle\Application\Refunds` (public) | Avec DoctrineBundle seulement : les remboursements en deux temps, annoncés par `OrderRefunded` par le répartiteur d'événements quand il y en a un |
+| `WishListPrivacy` | Avec DoctrineBundle et phil/privacy-bundle : exporte et efface les listes de souhaits d'un membre |
 | `DoctrineWishListRepository`, `DoctrinePaymentLinkRepository`, `DoctrineOrderChangeRepository`, `DoctrineOrderJournal`, `DoctrineRefundRepository`, chacun avec l'alias (public) de son port | Avec DoctrineBundle seulement : stockent les listes de souhaits, les liens de paiement, les changements, le journal et les remboursements |
 | `Phil\CommerceBundle\Infrastructure\Http\PaymentWebhookController` (public) | Avec DoctrineBundle seulement : reçoit les notifications des processeurs à la route que lui donne l'application |
 
@@ -103,8 +106,8 @@ Avec DoctrineBundle, le bundle ajoute aussi en amont les types de colonnes `phil
 des séquences de documents.
 
 L'autoconfiguration étiquette chaque service qui implémente `SellableResolver`, `UnitPriceResolver`, `OrderProcessor`,
-`PaymentGateway`, `SellableAvailability`, `SellableOptions`, `OptionDrawer`, `StockCommitments`, `SellableStock` ou
-`DocumentTypes` ;
+`PaymentGateway`, `SellableAvailability`, `SellableOptions`, `OptionDrawer`, `StockCommitments`, `SellableStock`,
+`FrozenOrders` ou `DocumentTypes` ;
 les résolveurs de prix unitaire et les processeurs de commande prennent leur place avec `before` et `after` sur leur
 étiquette, qui nomment les services devant lesquels ou après lesquels ils se placent
 ([extension-points.md](extension-points.md)).

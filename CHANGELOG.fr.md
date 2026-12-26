@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=aafaa416103796be47bd90a0d79a5f7a94fd677afdc278225b92bbee5623550e -->
+<!-- phil-dev source-sha256=8fb00b1bdf33daf1bf2f6cec64871522c9d376bbbeffac7f05e489429cc0fccf -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,30 @@
 Tous les changements notables de `phil/commerce-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.7.0-alpha - 2026-12-26
+
+### Ajouté
+
+- `WishListPrivacy` : avec `phil/privacy-bundle` 0.6.4 ou plus récent, les listes de souhaits d'un membre font partie de
+  ses demandes d'accès et d'effacement, qui les laissaient de côté tant que l'application n'écrivait pas les siens.
+- Une commande gelée refuse tout changement : un module ou l'application dit quelles commandes il tient telles quelles
+  par le nouveau port `Application\Contract\FrozenOrders`, étiqueté `phil_commerce.frozen_orders`, et `OrderFreeze` les
+  lit tous. `OrderAmendments::reopen()`, `OrderLifecycle::reopen()`, `OrderLifecycle::force()` vers un panier ou une
+  soumission et `Quotes::decline()` lèvent `OrderLocked::frozen()` ; `OrderChanges` lève `OrderChangeRefused::frozen()`,
+  y compris pour un changement préparé avant le gel ; `FrozenOrderGuard` ferme la transition `reopen` du workflow. Une
+  commande gelée se paie et s'annule toujours. Sans implémentation du port, rien ne change.
+
+### Modifié
+
+- La documentation avertit que `Payments::chargeOffSession()` ne se rappelle pas automatiquement après une exception ou
+  un commit raté : chaque appel crée un autre paiement, et l'acheteur peut être débité deux fois. Elle dit quoi vérifier
+  d'abord chez le processeur.
+- Les dépendances de développement nomment `ext-posix`, qu'emploient les tests du logo du reçu.
+- Accepte `phil/safe-http` 0.6, la version mineure qu'ouvre sa branche principale, ainsi que 0.5.1.
+- Les dépendances de développement acceptent `phil/privacy-bundle` 0.7, la version mineure qu'ouvre sa branche
+  principale, ainsi que 0.6.4.
+- Les dépendances de développement nomment `phil/bench`, qui exécute les bancs d'essai.
 
 ## 0.6.1-alpha - 2026-12-22
 

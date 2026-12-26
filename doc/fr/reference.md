@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=9c22d2a17caaf395b5dc8358fba543268fe127ac9dce050eac3f0edd1c6388a1 -->
+<!-- phil-dev source-sha256=ce53f4e9622028bc8158158c432a26b1398f7615b57c56858a11100474ce606d -->
 # Référence
 
 Chaque type public du bundle, par couche, et les parties de la conception qui ne sont pas encore commencées. Les
@@ -20,7 +20,7 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `Exception\QuoteRefused` | `final class`, `DomainError` | Une soumission inconnue, répondue ou expirée ; une commande dont le reçu est émis | Implémenté et testé |
 | `Repository\QuoteRepository` | interface | Les soumissions | Implémenté par `DoctrineQuoteRepository` |
 | `Repository\OrderRepository` | interface | Trouve et stocke les commandes | Implémenté par `DoctrineOrderRepository` |
-| `Exception\OrderLocked` | `final class`, `DomainError` | Un changement ou un passage que refuse l'état de la commande ; un panier soumis ou passé avec des problèmes qui restent ; une exonération sans adresse de facturation | Implémenté et testé |
+| `Exception\OrderLocked` | `final class`, `DomainError` | Un changement ou un passage que refuse l'état de la commande ; un panier soumis ou passé avec des problèmes qui restent ; une exonération sans adresse de facturation ; une commande gelée dont on referait un panier | Implémenté et testé |
 | `Model\DeferredSale` | `final class`, entité Doctrine | Une commande passée payée plus tard : dépôt, déclencheur, engagement du stock, livraison, échéance, état | Implémenté et testé |
 | `ValueObject\DeferredSalePolicy`, `ValueObject\Deposit` | `final readonly class` | Comment une vente est payée plus tard ; ce qui est demandé d'abord | Implémenté et testé |
 | `Deferred\BalanceTrigger`, `Deferred\StockCommitment`, `Deferred\Fulfilment`, `Deferred\DeferredSaleState` | énumérations adossées à une chaîne | `Date`, `Shipment`, `Availability`, `Manual` ; `OnOrder`, `OnBalance` ; `OnDeposit`, `OnBalance` ; les cinq états | Implémenté et testé |
@@ -90,6 +90,7 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `OrderWorkflow`, `OrderMarkingStore` | `final class`, magasin de marquage | La machine à états `phil_commerce_order` et ses places | Implémenté et testé |
 | `OrderLifecycle` | `final readonly class` | Fait avancer, journalise et force les commandes, fixe leurs statuts | Implémenté et testé |
 | `DenyForcing`, `Contract\TransitionForcing` | `final readonly class`, port | Qui peut forcer une commande ; personne par défaut | Implémenté et testé |
+| `OrderFreeze`, `Contract\FrozenOrders` | `final readonly class`, port | Les commandes tenues telles quelles ; aucune par défaut | Implémenté et testé |
 | `UnknownShipments`, `Contract\OrderShipments` | `final readonly class`, port | Quand une commande ou une ligne a quitté la boutique ; inconnu par défaut | Implémenté et testé |
 | `GiftWrapping` | `final readonly class`, `OrderProcessor` | L'emballage qu'offre une boutique, facturé une fois par commande emballée | Implémenté et testé |
 | `ManualDiscountProcessor` | `final readonly class`, `OrderProcessor` | Les rabais accordés à la main, avant les taxes | Implémenté et testé |
@@ -150,6 +151,7 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `Doctrine\DoctrineDocumentNumbering` | `final readonly class`, `DocumentNumbering` | Une rangée par série, verrouillée jusqu'à la fin de la transaction | Implémenté et testé |
 | `Doctrine\DoctrinePaymentLock` | `final readonly class`, `PaymentLock` | La rangée du paiement verrouillée jusqu'à la fin de la transaction, sa version vérifiée, ses remboursements lus par une lecture verrouillante | Implémenté et testé |
 | `Doctrine\Entity\DocumentSequence` | `final class`, entité Doctrine | Le dernier numéro d'une série | Implémenté et testé |
+| `Privacy\WishListPrivacy` | `final readonly class` | Les listes de souhaits d'un membre dans les demandes de phil/privacy-bundle, module `commerce.wish_lists` | Implémenté et testé |
 | `Doctrine\DoctrineWishListRepository`, `DoctrinePaymentLinkRepository`, `DoctrineOrderChangeRepository`, `DoctrineOrderJournal`, `DoctrineRefundRepository` | `final readonly class` | Les nouveaux enregistrements par le gestionnaire d'entités | Implémenté et testé |
 | `Doctrine\BinaryKeysListener` | `final readonly class` | Les références des paiements et les propriétaires des listes de souhaits en `utf8mb4_bin` sur MySQL et MariaDB, à l'événement `loadClassMetadata` de l'ORM | Implémenté et testé |
 | `Workflow\OrderWorkflowPass` | passe de compilation | Ajoute le workflow des commandes à `workflow.registry` | Implémenté et testé |

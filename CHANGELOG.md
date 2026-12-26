@@ -6,6 +6,30 @@ All notable changes to `phil/commerce-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.7.0-alpha - 2026-12-26
+
+### Added
+
+- `WishListPrivacy`: with `phil/privacy-bundle` 0.6.4 or later, a member's wish lists are part of their access and erasure
+  requests, which left them out until the application wrote its own exporter and eraser.
+- A frozen order refuses every change: a module or the application says which orders it holds as they are through the new
+  port `Application\Contract\FrozenOrders`, tagged `phil_commerce.frozen_orders`, and `OrderFreeze` reads them all.
+  `OrderAmendments::reopen()`, `OrderLifecycle::reopen()`, `OrderLifecycle::force()` to a cart or a quote and
+  `Quotes::decline()` throw `OrderLocked::frozen()`; `OrderChanges` throws `OrderChangeRefused::frozen()`, for a change
+  prepared before the freeze too; `FrozenOrderGuard` closes the `reopen` transition of the workflow. A frozen order is
+  still paid and cancelled. Without an implementation of the port, nothing changes.
+
+### Changed
+
+- The documentation warns that `Payments::chargeOffSession()` is not to be called again on its own after an exception or
+  a failed commit: each call creates another payment, and the buyer may be charged twice. It says what to check at the
+  processor first.
+- The development requirements name `ext-posix`, which the tests of the receipt's logo use.
+- Accepts `phil/safe-http` 0.6, the minor version its main branch opens, as well as 0.5.1.
+- The development requirements accept `phil/privacy-bundle` 0.7, the minor version its main branch opens, as well as
+  0.6.4.
+- The development requirements name `phil/bench`, which runs the benchmarks.
+
 ## 0.6.1-alpha - 2026-12-22
 
 ### Fixed

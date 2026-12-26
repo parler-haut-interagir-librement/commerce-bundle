@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=f55c0765d7e453a4da3a6bfb39073c8b6d6475fb85689cd431f2c84ad04812d1 -->
+<!-- phil-dev source-sha256=f011b74c05350e04b5b97b7c797a4bf99eaf81e5912296648bfb02549dac3223 -->
 # Tests
 
 ## Comment le bundle est testé
@@ -31,6 +31,7 @@ chaque heure est passée en argument.
 | `PaymentAttemptPolicy`, `PaymentAttemptState`, `PaymentAttemptDecision` | Les limites de la règle de la fenêtre, les trois champs d'un état, l'expiration, l'arrondi de `Retry-After`, la décision la plus restrictive |
 | `PaymentAttemptLimiter` | Le budget, les pénalités qui s'accumulent en une seule attente, le plafond, l'expiration qui repart d'un état vide, les tentatives pendant une attente non enregistrées, la durée de vie |
 | `Quote`, `Quotes`, `OrderAmendments` | Un devis recalculé, figé et passé à ses prix, refusé et ramené à un panier, expiré ; une commande modifiée jusqu'à son reçu, ce qui a été payé au-delà du total modifié |
+| `OrderFreeze`, `FrozenOrders` | Une commande gelée dont aucun service ni aucune transition ne refait un panier, que personne ne ramène de force, toujours annulable, modifiée une fois libérée |
 | `DeferredSale`, `DeferredSales`, `Deposit`, `DeferredSalePolicy` | Une mise de côté de la commande à son solde, un dépôt payé avant l'ouverture de la vente, une vente par commande, les soldes échus appelés du plus ancien au plus récent par lots bornés, une vente annulée qui libère son stock avant que ses écouteurs l'apprennent |
 | `OrderWorkflow`, `OrderLifecycle`, `OrderStateChange` | Chaque transition et les passages refusés, le journal, les passages forcés refusés par défaut et annoncés par `OrderStateForced`, les statuts effacés par chaque passage, `OrderCancelled` une fois par annulation — annulée, expirée ou forcée — et jamais pour un passage forcé hors de `cancelled` |
 | `GiftOptions`, `GiftWrapping`, `ManualDiscount`, `ManualDiscountProcessor` | Un emballage par commande emballée, l'emballage recyclé, une boutique qui n'emballe pas ; des rabais sur une ligne ou sur toute la commande avant les taxes, jamais sous zéro, répartis sur ce qui reste de chaque ligne |
@@ -162,7 +163,7 @@ Testez contre le vrai stockage qu'un état enregistré disparaît après sa dur�
 
 ## Bancs d'essai
 
-Les bancs d'essai phpbench de `tests/Benchmark/` mesurent `OrderModifier::add()` et `Order::total()` sur des paniers
+Les bancs d'essai de `tests/Benchmark/` mesurent `OrderModifier::add()` et `Order::total()` sur des paniers
 de 5, 20 et 100 lignes, et l'hydratation de la colonne des lignes par `OrderLinesType`. Depuis la racine du
 monodépôt :
 
