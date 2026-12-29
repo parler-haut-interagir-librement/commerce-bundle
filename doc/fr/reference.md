@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=ce53f4e9622028bc8158158c432a26b1398f7615b57c56858a11100474ce606d -->
+<!-- phil-dev source-sha256=03d4a4325617e36e9a4c93d7fa4f8dab0842111dc6dfea5706afbde0673af38c -->
 # Référence
 
 Chaque type public du bundle, par couche, et les parties de la conception qui ne sont pas encore commencées. Les
@@ -20,6 +20,7 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `Exception\QuoteRefused` | `final class`, `DomainError` | Une soumission inconnue, répondue ou expirée ; une commande dont le reçu est émis | Implémenté et testé |
 | `Repository\QuoteRepository` | interface | Les soumissions | Implémenté par `DoctrineQuoteRepository` |
 | `Repository\OrderRepository` | interface | Trouve et stocke les commandes | Implémenté par `DoctrineOrderRepository` |
+| `Exception\LockLost` | `final class` | Un verrou que le stockage a abandonné parce que ce qu'il couvre a changé depuis le début de la transaction : l'opération est à relancer | Implémenté et testé |
 | `Exception\OrderLocked` | `final class`, `DomainError` | Un changement ou un passage que refuse l'état de la commande ; un panier soumis ou passé avec des problèmes qui restent ; une exonération sans adresse de facturation ; une commande gelée dont on referait un panier | Implémenté et testé |
 | `Model\DeferredSale` | `final class`, entité Doctrine | Une commande passée payée plus tard : dépôt, déclencheur, engagement du stock, livraison, échéance, état | Implémenté et testé |
 | `ValueObject\DeferredSalePolicy`, `ValueObject\Deposit` | `final readonly class` | Comment une vente est payée plus tard ; ce qui est demandé d'abord | Implémenté et testé |
@@ -39,6 +40,9 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `ValueObject\OrderPayments` | `final readonly class` | Les paiements d'une commande additionnés | Implémenté et testé |
 | `Repository\PaymentRepository` | interface | Trouve et stocke les paiements | Implémenté par `DoctrinePaymentRepository` |
 | `Exception\PaymentRefused` | `final class`, `DomainError` | Un paiement qui ne peut pas être commencé, remboursé ou avancé | Implémenté et testé |
+| `Exception\ChargeNotConfirmed` | `final class` | Un prélèvement sans l'acheteur stocké dont le résultat est inconnu, avec son `paymentId`, à reprendre | Implémenté et testé |
+| `Exception\ChargeRefused` | `final class` | Un prélèvement sans l'acheteur que le processeur a refusé sans rien prendre | Levée par une `OffSessionGateway` |
+| `Exception\RefundNotExecuted` | `final class` | Un remboursement accordé et stocké dont l'exécution a échoué, avec son `refundId`, à reprendre | Implémenté et testé |
 | `Model\Receipt` | `final class`, entité Doctrine | Un reçu ou une note de crédit, jamais modifié | Implémenté et testé |
 | `Receipt\DocumentKind` | énumération adossée à une chaîne | `Receipt`, `CreditNote` | Implémenté et testé |
 | `ValueObject\Issuer` | `final readonly class` | Le nom, l'adresse, les numéros d'inscription, les coordonnées, le nom du logo | Implémenté et testé |
@@ -150,10 +154,13 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `Pdf\ConfiguredDocumentLogos` | `final readonly class` | Les logos de `phil_commerce.receipts.logos`, lus dans leurs fichiers | Implémenté et testé |
 | `Doctrine\DoctrineDocumentNumbering` | `final readonly class`, `DocumentNumbering` | Une rangée par série, verrouillée jusqu'à la fin de la transaction | Implémenté et testé |
 | `Doctrine\DoctrinePaymentLock` | `final readonly class`, `PaymentLock` | La rangée du paiement verrouillée jusqu'à la fin de la transaction, sa version vérifiée, ses remboursements lus par une lecture verrouillante | Implémenté et testé |
+| `Doctrine\RetriedTransaction` | `final readonly class` | Une opération qui commence par un verrou, dans une transaction à elle, relancée quand le verrou est perdu, cinq fois au plus | Implémenté et testé |
+| `Doctrine\OffSessionCharges` | `final readonly class` | Un prélèvement sans l'acheteur validé en base, puis demandé, une fois par clé ; `finish()` reprend celui qui a été interrompu | Implémenté et testé |
+| `Doctrine\SingleStepRefunds` | `final readonly class` | Un remboursement accordé et validé, puis exécuté, par une seule personne ; `finish()` reprend celui qui a été interrompu | Implémenté et testé |
 | `Doctrine\Entity\DocumentSequence` | `final class`, entité Doctrine | Le dernier numéro d'une série | Implémenté et testé |
 | `Privacy\WishListPrivacy` | `final readonly class` | Les listes de souhaits d'un membre dans les demandes de phil/privacy-bundle, module `commerce.wish_lists` | Implémenté et testé |
 | `Doctrine\DoctrineWishListRepository`, `DoctrinePaymentLinkRepository`, `DoctrineOrderChangeRepository`, `DoctrineOrderJournal`, `DoctrineRefundRepository` | `final readonly class` | Les nouveaux enregistrements par le gestionnaire d'entités | Implémenté et testé |
-| `Doctrine\BinaryKeysListener` | `final readonly class` | Les références des paiements et les propriétaires des listes de souhaits en `utf8mb4_bin` sur MySQL et MariaDB, à l'événement `loadClassMetadata` de l'ORM | Implémenté et testé |
+| `Doctrine\BinaryKeysListener` | `final readonly class` | Les numéros de commande, les références des paiements et les identifiants des personnes en `utf8mb4_bin` sur MySQL et MariaDB, à l'événement `loadClassMetadata` de l'ORM | Implémenté et testé |
 | `Workflow\OrderWorkflowPass` | passe de compilation | Ajoute le workflow des commandes à `workflow.registry` | Implémenté et testé |
 | `Http\PaymentWebhookController` | `final readonly class`, contrôleur | Les notifications des processeurs, répondues par 204, 400 ou 404 | Implémenté et testé |
 

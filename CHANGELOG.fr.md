@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=8fb00b1bdf33daf1bf2f6cec64871522c9d376bbbeffac7f05e489429cc0fccf -->
+<!-- phil-dev source-sha256=37c4bd4834d51b65208f3896bc2b7173592be4a802a13b1437b9018fd67c020b -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,90 @@
 Tous les changements notables de `phil/commerce-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.8.0-alpha - 2026-12-29
+
+**À la mise à niveau** : sur MySQL et MariaDB, listez les lignes que l'ancienne collation avait confondues, puis
+exécutez la migration que le prochain `doctrine:migrations:diff` écrit, qui amène les numéros de commande et les
+clients à `utf8mb4_bin` et garde chaque ligne. Voir [Mise à niveau depuis
+0.7](doc/fr/payments.md#mise-à-niveau-depuis-07). Sur PostgreSQL, la migration ajoute seulement
+deux index et trois colonnes. Remplacez vos appels à `Payments::chargeOffSession()`. Avec
+`refunds.single_step: true`, remplacez vos appels à `Refunds::grant()`, qui n'envoie plus l'argent : voir
+[Remboursements](doc/fr/refunds.md#mise-à-niveau-depuis-07).
+
+### Sécurité
+
+- **Rupture.** Un prélèvement sans l'acheteur, relancé après une panne, pouvait débiter la carte deux fois : le paiement
+  était enregistré après la réponse du processeur, et un nouvel essai prenait une autre clé.
+  `OffSessionCharges::charge()` valide le paiement en base, puis appelle le processeur ; rappelée avec la même clé, ou
+  par `finish()`, elle reprend le prélèvement interrompu. Remplacez vos appels à `Payments::chargeOffSession()`, qui
+  demande maintenant un paiement préparé par `prepareOffSessionCharge()` et validé en base. Voir [Mise à niveau depuis
+  0.7](doc/fr/payments.md#mise-à-niveau-depuis-07).
+- **Rupture, avec `refunds.single_step`.** Un remboursement pouvait partir deux fois quand sa validation échouait : le
+  processeur était appelé avant l'enregistrement, et un nouvel essai prenait une autre clé. `Refunds::grant()` accorde
+  seulement ; `SingleStepRefunds::refund()` enregistre le remboursement, puis appelle le processeur, et `finish()`
+  reprend, sous la même clé, celui qui a été interrompu. Remplacez vos appels à `grant()` : aucun n'envoie plus
+  l'argent.
+- Sur MySQL et MariaDB, la commande `A-1` n'est plus trouvée pour `a-1`, ni ses paiements, liens de paiement, reçu,
+  devis, remboursements, modifications et journal, et une commande numérotée `a-1` n'est plus refusée comme un
+  doublon : les numéros de commande ne fixaient aucune collation, si bien qu'ils ignoraient la casse.
+  `BinaryKeysListener` leur donne `utf8mb4_bin` dans les neuf tables qui les portent.
+- Sur MySQL et MariaDB, une requête sur les commandes du client `ann` ne rend plus celles de `Ann` : `customer`, dans
+  les commandes et les devis, prend `utf8mb4_bin` dans la même migration, comme les employés que gardent les
+  remboursements, les modifications et le journal (`granted_by`, `executed_by`, `prepared_by`, `confirmed_by`,
+  `actor`).
+
+### Ajouté
+
+- **Migration.** `charge_key`, `saved_customer` et `saved_method` dans `phil_commerce_payment`, la clé étant unique dans
+  sa commande.
+- `OffSessionCharges`, avec `awaiting()` pour les prélèvements dont le résultat est inconnu ; `ChargeNotConfirmed`, qui
+  nomme le paiement à reprendre. Voir [Prélever un moyen enregistré sans
+  l'acheteur](doc/fr/payments.md#prélever-un-moyen-enregistré-sans-lacheteur).
+- **Rupture pour vos propres passerelles.** `OffSessionGateway::findOffSessionCharge()` lit ce que le processeur tient
+  déjà pour un paiement, et `ChargeRefused` dit qu'il n'a rien pris.
+- `PaymentNotification` peut porter l'identifiant que la boutique donne au paiement : la notification d'un prélèvement
+  dont la réponse s'est perdue le termine.
+- `SingleStepRefunds`, un remboursement accordé et exécuté par une seule personne, et `RefundNotExecuted`, qui nomme le
+  remboursement à reprendre. Voir [En une étape](doc/fr/refunds.md#en-une-étape).
+- `RetriedTransaction`, une opération qui commence par un verrou, validée dans une transaction à elle et relancée, cinq
+  fois au plus, quand le verrou est perdu ; et `LockLost`, qui le dit. Voir [Deux commis à la
+  fois](doc/fr/refunds.md#deux-commis-à-la-fois).
+- `Payments::complete()`, par lequel une passerelle qui est son propre processeur complète un paiement et fait annoncer
+  la commande payée en entier. Voir [Une commande payée en entier](doc/fr/payments.md#une-commande-payée-en-entier).
+
+### Modifié
+
+- `Payments::abandonStale()` laisse les prélèvements sans l'acheteur, et `abandon()` refuse celui dont le résultat est
+  inconnu : abandonné, il pourrait être prélevé de nouveau.
+- **Migration.** Un index sur le client et la date de commande : trouver les commandes d'un client ne lit plus toute la
+  table.
+- Le reçu PDF nomme l'article visé par un ajustement. Le libellé `adjustment_on_line` (`%s: %s`) en donne la forme.
+- Accepte `phil/ddd-bundle` 0.6, la version mineure qu'ouvre sa branche principale, ainsi que 0.5.
+
+### Corrigé
+
+- Un remboursement hors ligne demandé deux fois avec la même clé d'idempotence est enregistré une seule fois.
+- Retirer une ligne retire les rabais manuels accordés sur elle : ajouté de nouveau, l'article est à son prix.
+- Un rabais manuel en pourcentage n'échoue plus sur un très grand montant.
+- Sur MariaDB 11.6.2 et plus récent, le second de deux remboursements accordés en même temps sur le même paiement est
+  accordé ou refusé comme sur MySQL et PostgreSQL, au lieu d'échouer avec l'erreur 1020, « Record has changed since last
+  read » : `DoctrinePaymentLock` lance `LockLost`, et `RetriedTransaction` relance l'opération. Rien n'était remboursé
+  en double, et rien ne l'est : elle n'est relancée que si son verrou a été perdu, avant que rien ne soit décidé.
+  **Remplacez** `wrapInTransaction()` autour de `Refunds::grant()` par `RetriedTransaction::run()`, et lisez le paiement
+  à l'intérieur.
+- `DoctrineDocumentNumbering` enregistre lui-même le compteur d'une série, en SQL, sous le même verrou. Il n'était
+  enregistré que si l'appelant vidait le gestionnaire d'entités (`flush()`) : un module qui garde ses documents avec DBAL
+  seul, comme `phil/invoicing-bundle`, recevait le même numéro pour chaque document. La table ne change pas. Une série
+  restée ainsi en arrière repart de sa rangée : mettez son `last_number` au dernier numéro donné avant le prochain
+  document, comme le montre [Reçus](doc/fr/receipts.md) ; `phil/invoicing-bundle` 0.2.2-alpha le fait de lui-même.
+- Un paiement ajouté et pas encore validé compte parmi ceux de la commande : deux paiements lancés dans une transaction
+  ne demandent plus deux fois le montant entier, et un paiement hors ligne déclaré puis confirmé dans une transaction
+  annonce la commande. Un `PaymentRepository` écrit par vous les rend aussi par `forOrder()`.
+
+### Déprécié
+
+- `DocumentSequence::next()`, qui n'avance un compteur qu'en mémoire : les numéros viennent de `DocumentRegister`.
 
 ## 0.7.0-alpha - 2026-12-26
 

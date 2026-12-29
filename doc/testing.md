@@ -37,6 +37,8 @@ passed in.
 | `Payments` announcing, offline payments | `OrderPurchased` once per order paid in full, at the application's clock, never for a refused notification; offline payments declared then confirmed, never abandoned as stale, refunded without a gateway |
 | `WishList`, `WishLists`, `PaymentLink`, `PaymentLinks` | Tokens shown once and kept hashed, a list bought from and counted on `OrderPurchased`, links that open their order until they expire, are revoked, or the order is paid |
 | `OrderChange`, `OrderChanges`, `OrderExpiry`, `Refund`, `Refunds` | Changes prepared, confirmed, versioned and refused on an older revision or after a receipt; the sweep by channel, bounded, with or without the workflow; refunds granted then executed, never beyond what is left, counted from the refunds the lock reads after the payment's state is read again, `OrderRefunded` once per refund executed, with the order's channel and customer or without them when the order is not found |
+| `OffSessionCharges`, `ChargeNotConfirmed` | One debit when the answer, the commit or the process is lost, once the processor forgot its key, and with two workers at once on MySQL and PostgreSQL |
+| `SingleStepRefunds`, `RefundNotExecuted` | One idempotency key when the commit or the processor fails, a refund executed never asked again, nothing inside an open transaction |
 | `UnknownShipments` | No order nor line known to have left |
 | `ReceiptPdf` | A receipt and a credit note printed, long lines and long receipts over several pages, options below their line, embedded fonts, PDF/A |
 | `OrderWorkflowPass`, `DoctrineDocumentNumbering`, `DoctrineDeferredSaleRepository` | The workflow added to the registry when there is one; the series and the deferred sales' queries |
@@ -73,7 +75,9 @@ PHIL_COMMERCE_TEST_DATABASE_URL="$PHIL_TEST_POSTGRESQL_URL" vendor/bin/phpunit p
 `PHIL_TEST_POSTGRESQL_URL`, and is skipped without them. `MySqlRefundLockTest` and `PostgreSqlRefundLockTest` grant two
 refunds of one payment at once: the second clerk, in a process of its own (`grant-refund.php`, through
 `symfony/process`), reads the payment, waits while the first one's transaction holds its lock, then is refused when the
-two together exceed the payment, and granted when they do not.
+two together exceed the payment, and granted when they do not. `MySqlDocumentNumberingTest` and
+`PostgreSqlDocumentNumberingTest` number two documents of one series at once, without a flush: the second waits for the
+first.
 
 The mapping is kept portable across SQLite, MySQL 8.4 and PostgreSQL 17: the `lines` columns are quoted, since
 `LINES` is reserved in MySQL, and no JSON column declares a default, which MySQL refuses.

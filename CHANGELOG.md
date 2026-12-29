@@ -6,6 +6,85 @@ All notable changes to `phil/commerce-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.8.0-alpha - 2026-12-29
+
+**When upgrading**: on MySQL and MariaDB, list the rows the old collation had confused, then run the migration that the
+next `doctrine:migrations:diff` writes, which brings the order numbers and the customers to `utf8mb4_bin` and keeps
+every row. See [Upgrading from 0.7](doc/payments.md#upgrading-from-07). On PostgreSQL, the migration only adds two
+indexes and three columns. Replace your calls to `Payments::chargeOffSession()`. With `refunds.single_step: true`,
+replace your calls to `Refunds::grant()`, which no longer sends the money: see
+[Refunds](doc/refunds.md#upgrading-from-07).
+
+### Security
+
+- **Break.** A charge without the buyer, tried again after a failure, could debit the card twice: the payment was stored
+  after the processor answered, and another try used another key. `OffSessionCharges::charge()` commits the payment,
+  then asks the processor; called again with the same key, or by `finish()`, it takes up the charge that was
+  interrupted. Replace your calls to `Payments::chargeOffSession()`, which now asks for a payment prepared by
+  `prepareOffSessionCharge()` and committed. See [Upgrading from 0.7](doc/payments.md#upgrading-from-07).
+- **Break, with `refunds.single_step`.** A refund could be sent twice when its commit failed: the processor was asked
+  before the refund was stored, and another try used another key. `Refunds::grant()` now only grants;
+  `SingleStepRefunds::refund()` stores the refund, then asks the processor, and `finish()` takes up one that was
+  interrupted, under the same key. Replace your calls to `grant()`: none of them sends the money any more.
+- On MySQL and MariaDB, the order `A-1` is no longer found for `a-1`, nor its payments, payment links, receipt, quote,
+  refunds, changes and journal, and an order numbered `a-1` is no longer refused as a duplicate: the order numbers set
+  no collation, so that they folded case. `BinaryKeysListener` gives them `utf8mb4_bin` in the nine tables that hold
+  them.
+- On MySQL and MariaDB, a query for the orders of the customer `ann` no longer returns those of `Ann`: `customer`, in
+  the orders and the quotes, takes `utf8mb4_bin` in the same migration, and so do the employees kept by the refunds,
+  the changes and the journal (`granted_by`, `executed_by`, `prepared_by`, `confirmed_by`, `actor`).
+
+### Added
+
+- **Migration.** `charge_key`, `saved_customer` and `saved_method` in `phil_commerce_payment`, the key unique within its
+  order.
+- `OffSessionCharges`, with `awaiting()` for the charges whose outcome is unknown; `ChargeNotConfirmed`, which names the
+  payment to take up again. See [Charging a saved method without the
+  buyer](doc/payments.md#charging-a-saved-method-without-the-buyer).
+- **Break for your own gateways.** `OffSessionGateway::findOffSessionCharge()` reads what the processor already holds
+  for a payment, and `ChargeRefused` says that it took nothing.
+- `PaymentNotification` may carry the store's identifier of the payment: the notification of a charge whose answer was
+  lost completes it.
+- `SingleStepRefunds`, a refund granted and executed by one person, and `RefundNotExecuted`, which names the refund to
+  take up again. See [In one step](doc/refunds.md#in-one-step).
+- `RetriedTransaction`, an operation that begins with a lock, committed in a transaction of its own and run again, five
+  times at most, when the lock is lost; and `LockLost`, which says so. See [Two clerks at
+  once](doc/refunds.md#two-clerks-at-once).
+- `Payments::complete()`, by which a gateway that is its own processor completes a payment and has the order announced
+  once paid in full. See [An order paid in full](doc/payments.md#an-order-paid-in-full).
+
+### Changed
+
+- `Payments::abandonStale()` leaves the charges without the buyer alone, and `abandon()` refuses one whose outcome is
+  unknown: abandoned, it could be charged again.
+- **Migration.** An index on the customer and the moment placed: finding a customer's orders no longer reads the whole
+  table.
+- The PDF receipt names the item an adjustment applies to. The label `adjustment_on_line` (`%s: %s`) says how.
+- Accepts `phil/ddd-bundle` 0.6, the minor version its main branch opens, as well as 0.5.
+
+### Fixed
+
+- An offline refund asked twice under the same idempotency key is recorded once.
+- Removing a line withdraws the manual discounts granted on it: added again, the item is at its price.
+- A manual discount as a share no longer fails on a very large amount.
+- On MariaDB 11.6.2 and later, the second of two refunds granted at once on the same payment is granted or refused as on
+  MySQL and PostgreSQL, instead of failing with the error 1020, "Record has changed since last read":
+  `DoctrinePaymentLock` throws `LockLost`, and `RetriedTransaction` runs the grant again. Nothing was refunded twice,
+  and nothing is: a grant is run again only when its lock was lost, before anything was decided. **Replace**
+  `wrapInTransaction()` around `Refunds::grant()` by `RetriedTransaction::run()`, and read the payment inside it.
+- `DoctrineDocumentNumbering` stores the counter of a series itself, in SQL, under the same lock. It was only stored when
+  the caller flushed the entity manager: a module that keeps its documents with DBAL alone, as `phil/invoicing-bundle`
+  does, was given the same number for each document. The table does not change. A series left behind that way goes on
+  from its row: set its `last_number` to the last number given before the next document, as [Receipts](doc/receipts.md)
+  shows; `phil/invoicing-bundle` 0.2.2-alpha does it on its own.
+- A payment added and not committed yet counts among the order's: two payments started in one transaction no longer ask
+  the whole amount twice, and an offline payment declared and confirmed in one transaction announces the order. A
+  `PaymentRepository` of your own gives them back from `forOrder()` too.
+
+### Deprecated
+
+- `DocumentSequence::next()`, which moves a counter in memory only: numbers come from `DocumentRegister`.
+
 ## 0.7.0-alpha - 2026-12-26
 
 ### Added

@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=f011b74c05350e04b5b97b7c797a4bf99eaf81e5912296648bfb02549dac3223 -->
+<!-- phil-dev source-sha256=a14c9de4d26292eaa1141a3efe6b0a0da562f2299ac00b9db81bcda6d2ccbdce -->
 # Tests
 
 ## Comment le bundle est testé
@@ -38,6 +38,8 @@ chaque heure est passée en argument.
 | `Payments` qui annonce, paiements hors ligne | `OrderPurchased` une fois par commande payée en entier, à l'horloge de l'application, jamais pour une notification refusée ; paiements hors ligne déclarés puis confirmés, jamais abandonnés comme périmés, remboursés sans passerelle |
 | `WishList`, `WishLists`, `PaymentLink`, `PaymentLinks` | Des jetons montrés une fois et gardés hachés, une liste où l'on achète et comptée sur `OrderPurchased`, des liens qui ouvrent leur commande jusqu'à ce qu'ils expirent, soient révoqués ou que la commande soit payée |
 | `OrderChange`, `OrderChanges`, `OrderExpiry`, `Refund`, `Refunds` | Des changements préparés, confirmés, versionnés et refusés sur une révision plus ancienne ou après un reçu ; le balayage par canal, borné, avec ou sans le workflow ; des remboursements accordés puis exécutés, jamais au-delà de ce qui reste, comptés à partir des remboursements que lit le verrou après que l'état du paiement a été relu, `OrderRefunded` une fois par remboursement exécuté, avec le canal et le client de la commande ou sans eux quand la commande est introuvable |
+| `OffSessionCharges`, `ChargeNotConfirmed` | Un seul débit quand la réponse, la validation ou le processus se perd, quand le processeur a oublié sa clé, et avec deux workers en même temps sur MySQL et PostgreSQL |
+| `SingleStepRefunds`, `RefundNotExecuted` | Une seule clé d'idempotence quand la validation ou le processeur échoue, un remboursement exécuté jamais redemandé, rien dans une transaction ouverte |
 | `UnknownShipments` | Aucune commande ni ligne connue comme partie |
 | `ReceiptPdf` | Un reçu et une note de crédit imprimés, les longues lignes et les longs reçus sur plusieurs pages, les options sous leur ligne, les polices intégrées, PDF/A |
 | `OrderWorkflowPass`, `DoctrineDocumentNumbering`, `DoctrineDeferredSaleRepository` | Le workflow ajouté au registre quand il y en a un ; les requêtes des séries et des ventes différées |
@@ -77,7 +79,9 @@ PHIL_COMMERCE_TEST_DATABASE_URL="$PHIL_TEST_POSTGRESQL_URL" vendor/bin/phpunit p
 `PHIL_TEST_POSTGRESQL_URL`, et est sauté sans eux. `MySqlRefundLockTest` et `PostgreSqlRefundLockTest` accordent deux
 remboursements d'un même paiement à la fois : le second commis, dans un processus à lui (`grant-refund.php`, par
 `symfony/process`), lit le paiement, attend pendant que la transaction du premier tient son verrou, puis est refusé
-quand les deux ensemble dépassent le paiement, et accordé quand ils ne le dépassent pas.
+quand les deux ensemble dépassent le paiement, et accordé quand ils ne le dépassent pas. `MySqlDocumentNumberingTest` et
+`PostgreSqlDocumentNumberingTest` numérotent deux documents d'une série à la fois, sans `flush()` : le second attend le
+premier.
 
 Le mappage reste portable entre SQLite, MySQL 8.4 et PostgreSQL 17 : les colonnes `lines` sont entre guillemets, car
 `LINES` est réservé dans MySQL, et aucune colonne JSON ne déclare de valeur par défaut, ce que MySQL refuse.

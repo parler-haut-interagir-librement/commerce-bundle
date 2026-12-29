@@ -6,11 +6,12 @@ decides is not the only one to move money. A small store where one person holds 
 ```php
 use Phil\CommerceBundle\Application\Refunds;
 use Phil\CommerceBundle\Domain\Model\Refund;
+use Phil\CommerceBundle\Infrastructure\Doctrine\RetriedTransaction;
 
 // $refunds: Refunds, from the container
-// $entityManager: Doctrine\ORM\EntityManagerInterface
-$refund = $entityManager->wrapInTransaction(
-    fn (): Refund => $refunds->grant($payment, $amount, 'Broken die', 'clerk-3', $now),
+// $payments: PaymentRepository, $transaction: RetriedTransaction, from the container too
+$refund = $transaction->run(
+    fn (): Refund => $refunds->grant($payments->find($paymentId), $amount, 'Broken die', 'clerk-3', $now),
 );
 $refunds->execute($refund, 'manager-2', $now);   // asks the processor, or records an offline refund
 $refunds->withdraw($refund, $now);               // or gives it up before it is executed
@@ -27,9 +28,53 @@ $refunds->withdraw($refund, $now);               // or gives it up before it is 
   ([payments.md](payments.md#offline-payments)).
 - **Who granted and who executed are kept**, with their moments, on the `Refund`, whose states are `granted`,
   `executed` and `withdrawn`.
-- **`phil_commerce.refunds.single_step: true`** makes granting execute at once, by the same person.
+- **`phil_commerce.refunds.single_step: true`** says that one person holds both rights: the application then refunds
+  through `SingleStepRefunds` (see [In one step](#in-one-step)). `grant()` only grants, whatever the setting.
 - **The two rights are the application's**: it checks them with its security voters before calling `grant()` and
   `execute()`.
+
+## In one step
+
+```php
+use Phil\CommerceBundle\Domain\Exception\RefundNotExecuted;
+use Phil\CommerceBundle\Infrastructure\Doctrine\SingleStepRefunds;
+
+// $refunds: SingleStepRefunds, from the container
+try {
+    $refund = $refunds->refund($paymentId, $amount, 'Broken die', 'owner', $now);
+} catch (RefundNotExecuted $notExecuted) {
+    // granted and stored; later, in another request:
+    $refund = $refunds->finish($notExecuted->refundId, 'owner', $now);
+}
+```
+
+With `single_step`, call `SingleStepRefunds::refund()` outside any transaction. It commits the refund, then asks the
+processor in a second transaction, under the refund's identifier. A refund left `granted` was not confirmed as sent:
+take it up with `finish()`, never grant another, which would be sent under another key.
+
+- **`finish()` may be called again**: a refund already executed is given back as it is, and two calls at once wait for
+  each other. Both methods throw a `LogicException` inside a transaction already open, which could roll the refund back
+  with its key.
+- **A failure closes the entity manager**, as Doctrine does when a transaction is rolled back: call `finish()` in
+  another request or message, or after `ManagerRegistry::resetManager()`.
+- **A processor keeps an idempotency key for a time**: Stripe, 24 hours. Past it, look at the processor's own site
+  whether the refund was made before calling `finish()`.
+- **`finish()` is refused when the payment was refunded in full meanwhile**, as when the notification of the first try
+  arrived: withdraw the refund granted, with `Refunds::withdraw()`.
+
+The refunds that wait, with one step:
+
+```sql
+SELECT id, payment_id, amount, currency, granted_at FROM phil_commerce_refund WHERE state = 'granted';
+```
+
+### Upgrading from 0.7
+
+Until 0.8, `grant()` asked the processor itself with `single_step: true`, before the refund was committed: a commit
+that failed lost the refund and its key, and another try sent the money again. **It no longer sends anything.** With
+`single_step: true`, replace each call to `Refunds::grant()` by `SingleStepRefunds::refund()`, outside any transaction;
+a refund granted by a module, within a transaction the application commits, is executed by `finish()` once it is
+committed. Without `single_step`, nothing changes.
 
 ## Two clerks at once
 
@@ -40,10 +85,15 @@ MariaDB and PostgreSQL alike, and holds it until the transaction ends. The secon
 transaction is committed or rolled back, then counts the first one's refund.
 
 - **`grant()` runs inside a transaction**, which the application commits with the refund, as above: outside one, the
-  lock would end with its statement, and `grant()` throws a `LogicException` before it counts anything. With
-  `single_step`, the processor is asked inside that transaction, while the payment is locked.
+  lock would end with its statement, and `grant()` throws a `LogicException` before it counts anything.
 - **The refunds are read under the lock** by a locking read, which sees what the other transaction committed, even
   under the repeatable reads of MySQL, where a plain `SELECT` keeps the snapshot of the transaction's first read.
+- **MariaDB, from 11.6.2 on, refuses that read** when what it reads changed since the transaction's snapshot, with its
+  error 1020: the lock is lost, and `grant()` throws `LockLost` before anything is decided. `RetriedTransaction` rolls
+  the transaction back and runs the operation again in a new one, five times in all at most, then lets `LockLost`
+  through. Any other exception is never retried, nor is an operation that had already granted something. Read the
+  payment inside the operation, so that another attempt reads it anew, and grant one refund per operation. Inside a
+  transaction already open, the operation is run once.
 - **A payment changed since it was read** — a processor's notification applied by another request in the meantime —
   throws Doctrine's `OptimisticLockException`, from the payment's version: the application reads the payment again
   and grants on the fresh copy.
@@ -53,7 +103,7 @@ transaction is committed or rolled back, then counts the first one's refund.
 ### Upgrading from 0.3
 
 `grant()` called outside a transaction throws a `LogicException` from 0.4 on: wrap each call in
-`EntityManagerInterface::wrapInTransaction()`, or between `beginTransaction()` and `commit()`, with the flush of the
+`RetriedTransaction::run()`, or between `beginTransaction()` and `commit()`, with the flush of the
 refund. A caller that catches `PaymentRefused` to show the clerk what is left catches `OptimisticLockException` too,
 and reads the payment again.
 

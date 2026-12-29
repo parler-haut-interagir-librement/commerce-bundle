@@ -143,12 +143,13 @@ services:
 
 The labels are English; an application printing in another language declares its own service with its labels —
 `new ReceiptPdf(['receipt' => 'Reçu', 'credit_note' => 'Note de crédit', ...])` — and may print on A4,
-`PageSize::a4()`. The writer behind it is the native `Document` of `phil/paged-media`, with its streams compressed.
-By default the receipt is printed in Helvetica and Helvetica Bold, in Windows-1252, with nothing embedded: the
-characters Windows-1252 lacks but labels and prices commonly hold print as their nearest equivalent — the minus sign
-`−` and the non-breaking hyphen as `-`, the narrow no-break space of French as a no-break space, the thin spaces as
-spaces —, and any other one as `?`. An application whose names or labels need another script passes a TrueType font
-and its bold, which the document embeds reduced to the glyphs it prints:
+`PageSize::a4()`. An adjustment on a line names its item, with the label `adjustment_on_line` (`%s: %s`): a French
+receipt passes `'adjustment_on_line' => '%s : %s'`. The writer behind it is the native `Document` of `phil/paged-media`,
+with its streams compressed. By default the receipt is printed in Helvetica and Helvetica Bold, in Windows-1252, with
+nothing embedded: the characters Windows-1252 lacks but labels and prices commonly hold print as their nearest
+equivalent — the minus sign `−` and the non-breaking hyphen as `-`, the narrow no-break space of French as a no-break
+space, the thin spaces as spaces —, and any other one as `?`. An application whose names or labels need another script
+passes a TrueType font and its bold, which the document embeds reduced to the glyphs it prints:
 
 ```php
 use Phil\PagedMedia\Font\TrueTypeFont;
@@ -193,3 +194,10 @@ no logo in its `issuer`, and is read without them.
 |---|---|---|
 | `series` | `VARCHAR(16)`, primary key | `receipt` or `credit_note` |
 | `last_number` | `BIGINT` | The last number given |
+
+The counter is stored with the number, whether or not the entity manager is flushed. Before 0.8.0-alpha, a series of a
+module that never flushed stayed behind its documents; set it once to the last number given:
+
+```sql
+UPDATE phil_commerce_document_sequence SET last_number = 42 WHERE series = 'packing_slip';
+```

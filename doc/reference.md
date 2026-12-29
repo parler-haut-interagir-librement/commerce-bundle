@@ -19,6 +19,7 @@ are the types of `phil/tax` ([taxes.md](taxes.md)).
 | `Exception\QuoteRefused` | `final class`, `DomainError` | A quote unknown, answered or expired; an order whose receipt is issued | Implemented and tested |
 | `Repository\QuoteRepository` | interface | Quotes | Implemented by `DoctrineQuoteRepository` |
 | `Repository\OrderRepository` | interface | Finds and stores orders | Implemented by `DoctrineOrderRepository` |
+| `Exception\LockLost` | `final class` | A lock the store gave up because what it covers changed since the transaction began: the operation is to be run again | Implemented and tested |
 | `Exception\OrderLocked` | `final class`, `DomainError` | A change or a move the order's state refuses; a cart quoted or placed with issues left; an exemption without a billing address; a frozen order made a cart again | Implemented and tested |
 | `Model\DeferredSale` | `final class`, Doctrine entity | A placed order paid later: deposit, trigger, stock commitment, fulfilment, due date, state | Implemented and tested |
 | `ValueObject\DeferredSalePolicy`, `ValueObject\Deposit` | `final readonly class` | How a sale is paid later; what is asked first | Implemented and tested |
@@ -38,6 +39,9 @@ are the types of `phil/tax` ([taxes.md](taxes.md)).
 | `ValueObject\OrderPayments` | `final readonly class` | An order's payments summed | Implemented and tested |
 | `Repository\PaymentRepository` | interface | Finds and stores payments | Implemented by `DoctrinePaymentRepository` |
 | `Exception\PaymentRefused` | `final class`, `DomainError` | A payment that cannot be started, refunded or moved | Implemented and tested |
+| `Exception\ChargeNotConfirmed` | `final class` | A charge without the buyer stored whose outcome is unknown, with its `paymentId`, to take up again | Implemented and tested |
+| `Exception\ChargeRefused` | `final class` | A charge without the buyer the processor refused, taking nothing | Thrown by an `OffSessionGateway` |
+| `Exception\RefundNotExecuted` | `final class` | A refund granted and stored whose execution failed, with its `refundId`, to take up again | Implemented and tested |
 | `Model\Receipt` | `final class`, Doctrine entity | A receipt or a credit note, never edited | Implemented and tested |
 | `Receipt\DocumentKind` | string-backed enum | `Receipt`, `CreditNote` | Implemented and tested |
 | `ValueObject\Issuer` | `final readonly class` | Name, address, registration numbers, contact lines, logo's name | Implemented and tested |
@@ -149,10 +153,13 @@ are the types of `phil/tax` ([taxes.md](taxes.md)).
 | `Pdf\ConfiguredDocumentLogos` | `final readonly class` | The logos of `phil_commerce.receipts.logos`, read from their files | Implemented and tested |
 | `Doctrine\DoctrineDocumentNumbering` | `final readonly class`, `DocumentNumbering` | A row per series, locked until the transaction ends | Implemented and tested |
 | `Doctrine\DoctrinePaymentLock` | `final readonly class`, `PaymentLock` | The payment's row locked until the transaction ends, its version checked, its refunds read by a locking read | Implemented and tested |
+| `Doctrine\RetriedTransaction` | `final readonly class` | An operation that begins with a lock, in a transaction of its own, run again when the lock is lost, five times at most | Implemented and tested |
+| `Doctrine\OffSessionCharges` | `final readonly class` | A charge without the buyer committed, then asked, once per key; `finish()` takes up one that was interrupted | Implemented and tested |
+| `Doctrine\SingleStepRefunds` | `final readonly class` | A refund granted and committed, then executed, by one person; `finish()` takes up one that was interrupted | Implemented and tested |
 | `Doctrine\Entity\DocumentSequence` | `final class`, Doctrine entity | The last number of a series | Implemented and tested |
 | `Privacy\WishListPrivacy` | `final readonly class` | The wish lists of a member in the requests of phil/privacy-bundle, module `commerce.wish_lists` | Implemented and tested |
 | `Doctrine\DoctrineWishListRepository`, `DoctrinePaymentLinkRepository`, `DoctrineOrderChangeRepository`, `DoctrineOrderJournal`, `DoctrineRefundRepository` | `final readonly class` | The new records through the entity manager | Implemented and tested |
-| `Doctrine\BinaryKeysListener` | `final readonly class` | The payments' references and the wish lists' owners in `utf8mb4_bin` on MySQL and MariaDB, at the ORM's `loadClassMetadata` | Implemented and tested |
+| `Doctrine\BinaryKeysListener` | `final readonly class` | The order numbers, the payments' references and the identifiers of people in `utf8mb4_bin` on MySQL and MariaDB, at the ORM's `loadClassMetadata` | Implemented and tested |
 | `Workflow\OrderWorkflowPass` | compiler pass | Adds the order workflow to `workflow.registry` | Implemented and tested |
 | `Http\PaymentWebhookController` | `final readonly class`, controller | The processors' notifications, answered 204, 400 or 404 | Implemented and tested |
 

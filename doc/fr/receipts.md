@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=ef067bfd6e019d914608bfddcb5f61f4d98b98e7ce8832fe42dfce38cd8534c5 -->
+<!-- phil-dev source-sha256=5dd656539619cfd364c9f083e392603408614d6dde28aefb9826261c82ba0d55 -->
 # Reçus et notes de crédit
 
 Une commande passée reçoit **un seul reçu** : une copie de ce qui a été vendu, tel que c'était au moment de
@@ -148,13 +148,14 @@ services:
 
 Les libellés sont en anglais ; une application qui imprime dans une autre langue déclare son propre service avec ses
 libellés — `new ReceiptPdf(['receipt' => 'Reçu', 'credit_note' => 'Note de crédit', ...])` — et peut imprimer en A4,
-`PageSize::a4()`. Le moteur d'écriture derrière est le `Document` natif de `phil/paged-media`, avec ses flux
-compressés. Par défaut, le reçu est imprimé en Helvetica et Helvetica Bold, en Windows-1252, sans rien d'incorporé.
-Les caractères absents de Windows-1252 que contiennent souvent les libellés et les prix s'impriment comme leur
-équivalent le plus proche — le signe moins `−` et le trait d'union insécable comme `-`, l'espace fine insécable du
-français comme une espace insécable, les espaces fines comme des espaces —, et tout autre caractère comme `?`. Une
-application dont les noms ou les libellés exigent une autre écriture passe une police TrueType et sa version grasse,
-que le document incorpore réduites aux glyphes qu'il imprime :
+`PageSize::a4()`. Un ajustement sur une ligne nomme son article, avec le libellé `adjustment_on_line` (`%s: %s`) : un
+reçu en français passe `'adjustment_on_line' => '%s : %s'`. Le moteur d'écriture derrière est le `Document` natif de
+`phil/paged-media`, avec ses flux compressés. Par défaut, le reçu est imprimé en Helvetica et Helvetica Bold, en
+Windows-1252, sans rien d'incorporé. Les caractères absents de Windows-1252 que contiennent souvent les libellés et les
+prix s'impriment comme leur équivalent le plus proche — le signe moins `−` et le trait d'union insécable comme `-`,
+l'espace fine insécable du français comme une espace insécable, les espaces fines comme des espaces —, et tout autre
+caractère comme `?`. Une application dont les noms ou les libellés exigent une autre écriture passe une police TrueType
+et sa version grasse, que le document incorpore réduites aux glyphes qu'il imprime :
 
 ```php
 use Phil\PagedMedia\Font\TrueTypeFont;
@@ -199,3 +200,11 @@ porte ni coordonnées ni logo dans son `issuer`, et se lit sans eux.
 |---|---|---|
 | `series` | `VARCHAR(16)`, clé primaire | `receipt` ou `credit_note` |
 | `last_number` | `BIGINT` | Le dernier numéro donné |
+
+Le compteur est enregistré avec le numéro, que le gestionnaire d'entités soit vidé (`flush()`) ou non. Avant la
+0.8.0-alpha, la série d'un module qui ne le vidait jamais restait en arrière de ses documents ; mettez-la une fois au
+dernier numéro donné :
+
+```sql
+UPDATE phil_commerce_document_sequence SET last_number = 42 WHERE series = 'packing_slip';
+```

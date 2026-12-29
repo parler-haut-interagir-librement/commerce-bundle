@@ -13,13 +13,14 @@ notification its gateway has verified says so, never when the buyer comes back t
 | `Domain\ValueObject\PaymentStart` | What the buyer goes on with: the processor's reference, a page or a client secret |
 | `Domain\ValueObject\OrderPayments` | An order's payments summed: captured, returned, net, payable, state |
 | `Domain\Payment\OrderPaymentState` | `Unpaid`, `PartiallyPaid`, `Paid`, `PartiallyRefunded`, `Refunded` |
-| `Application\Payments` | Starts payments, charges saved methods without the buyer, abandons those the buyer gave up, applies notifications, asks captures and refunds, sums an order |
+| `Application\Payments` | Starts payments, prepares and asks the charges without the buyer, abandons those the buyer gave up, applies notifications, asks captures and refunds, sums an order |
 | `Application\Port\PaymentGateway` | Port: one processor, implemented by the application or a package per processor |
 | `Application\Port\CapturingGateway` | Port: a processor whose payments are authorized first and captured later, for part or all of them |
 | `Application\Port\OffSessionGateway` | Port: a processor that charges a payment method the buyer saved, without them |
 | `Application\Port\DeclaresCapabilities` | Port: what a gateway's processor, as configured, can do |
 | `Domain\ValueObject\SavedPaymentMethod` | A method saved with the processor: the method and the processor's references of the customer and of the payment method |
 | `Domain\ValueObject\GatewayCapabilities` | The `GatewayCapability` cases a gateway declares: `Refund`, `PartialRefund`, `DelayedCapture`, `PartialCapture`, `OffSessionCharge` |
+| `Infrastructure\Doctrine\OffSessionCharges` | Charges a saved method without the buyer, once per key, and takes up a charge that was interrupted |
 | `Infrastructure\Http\PaymentWebhookController` | Receives the processors' notifications |
 
 ## Paying an order
@@ -170,35 +171,60 @@ A crowdfunding campaign charges its balance once it ends; a payment plan charges
 saved a payment method with the processor, agreed to these charges, and is not there when they are made. The gateway of
 such a processor implements `OffSessionGateway`, a `PaymentGateway` with one more method.
 
-`Payments::chargeOffSession(Order $order, SavedPaymentMethod $saved, DateTimeImmutable $at, ?Money $amount = null)`
-creates a payment of the placed order, for what is left to pay or a part of it, and asks the gateway of the saved
-method to charge it. It refuses, with `PaymentRefused`, an order that is not placed, a method its channel does not
-accept, an amount outside what is left, a gateway that is not an `OffSessionGateway` and one that does not declare
-`OffSessionCharge`. The payment is
-processing, **its state coming from the processor's notifications** as for any other: a card the bank declines, or
-one that asks the buyer to authenticate, fails the payment and frees its share of the order.
+**`OffSessionCharges::charge()` charges it once, however often it is called.** It commits a payment of the placed order,
+for what is left to pay or a part of it, then asks the gateway of the saved method to charge it. It refuses, with
+`PaymentRefused` and before anything is stored, an order that is not placed, a method its channel does not accept, an
+amount outside what is left, a gateway that is not an `OffSessionGateway` and one that does not declare
+`OffSessionCharge`. The payment is then processing, **its state coming from the processor's notifications** as for any
+other: a card the bank declines, or one that asks the buyer to authenticate, fails the payment and frees its share of
+the order. When the processor refuses the charge at once and takes nothing — an unknown customer —, the payment comes
+back `Failed`, and no notification follows.
 
 A `SavedPaymentMethod` holds the method and the processor's references of the customer and of the payment method —
 never a card number. The application keeps it with the buyer's consent: what is charged, when, and how to withdraw.
 
 ```php
+use Phil\CommerceBundle\Domain\Exception\ChargeNotConfirmed;
+use Phil\CommerceBundle\Infrastructure\Doctrine\OffSessionCharges;
+
+// $charges: OffSessionCharges, from the container
 $saved = SavedPaymentMethod::of('card', $buyer->stripeCustomer, $buyer->stripePaymentMethod);
-$payment = $payments->chargeOffSession($order, $saved, $clock->now());
-$entityManager->flush();
+
+try {
+    $payment = $charges->charge($order->number, $saved, 'balance', $clock->now());
+} catch (ChargeNotConfirmed $notConfirmed) {
+    // stored, its outcome unknown; later, the same call, or:
+    $payment = $charges->finish($notConfirmed->paymentId);
+}
 ```
 
-**Do not charge again on your own after a failure: the buyer may pay twice.** The payment is stored after the processor
-answered. When the gateway throws, because the answer was lost for example, or when the commit fails, the money may be
-taken and no payment says so. A second call creates another payment, under another idempotency key, which the processor
-takes for a new charge.
+### The key of a charge
 
-- After an exception or a failed commit, look at the processor for a charge of that order, and charge again only if there
-  is none. Until then, keep the order out of the scheduled task.
-- With Messenger, do not let the message that charges be retried: throw `UnrecoverableMessageHandlingException`, or
-  give its transport no retry.
-- Charge an order from one worker at a time, under a lock: two calls at once both reach the processor, and only the
-  commit of the second is refused.
-- The notification of a charge that was not stored finds no payment (`UnknownPayment`, answered 404): watch for it.
+`'balance'` is the key of the charge within its order, 1 to 255 visible ASCII characters: `instalment-3`,
+`renewal-2027-01`. **Give the same key at every try**, never one made from the time of the try. A key already used gives
+back the payment it named, whatever its state, and charges nothing more; for another method or amount, it is refused.
+After a decline, a new key makes a new charge. While a charge waits, the saved method first given is the one charged.
+
+### After a failure
+
+- **Call `charge()` again with the same key, or `finish()`**, after any exception, a commit that failed or a process
+  that stopped: Messenger may retry the message. The gateway first reads what the processor already holds for the
+  payment, and charges only when there is nothing, even once the processor forgot its idempotency key.
+- **A notification that comes meanwhile applies**: the gateway reads the payment's identifier in it, when the processor
+  repeats it, so that a charge whose answer was lost still completes.
+- **Schedule the rest**: `awaiting()` gives the payments whose outcome is unknown, oldest first, to hand to `finish()`.
+  Until then they hold their share of the order, `abandon()` refuses them and `abandonStale()` leaves them alone.
+- **An order cancelled meanwhile is not charged**: `finish()` fails its payment, unless the processor already charged
+  it; refund it then.
+- **Two workers at once charge once**: the second waits for the lock of the first, then finds its payment.
+- **Call both methods outside any transaction**: they throw a `LogicException` inside one, which could roll the payment
+  back with its key. A failure closes the entity manager, as Doctrine does: go on in another message, or after
+  `ManagerRegistry::resetManager()`.
+- **`OptimisticLockException` says that the order changed** since the entity manager read it: nothing was stored nor
+  charged, call again.
+
+`Payments::prepareOffSessionCharge()` and `chargeOffSession()` are the two steps, for an application without
+`OffSessionCharges`: the first must be committed before the second.
 
 ## What a gateway can do
 
@@ -212,7 +238,7 @@ its configuration. A gateway says what it does by implementing `DeclaresCapabili
 | `PartialRefund` | `refund()` for less than the payment, or several refunds of one payment |
 | `DelayedCapture` | `capture()` |
 | `PartialCapture` | `capture()` for less than what was authorized |
-| `OffSessionCharge` | `chargeOffSession()` |
+| `OffSessionCharge` | `prepareOffSessionCharge()` and `chargeOffSession()`, which `OffSessionCharges` calls |
 
 **What a gateway does not declare is refused before it is asked**, with `PaymentRefused::notDeclared()`. A gateway
 that declares nothing is read by its ports: a refund, whole or partial, for any; a capture later, whole or partial, for
@@ -235,7 +261,8 @@ $payments->cancelOffline($payment);                                      // or i
   confirms it or cancels it; `abandonStale()` never abandons it.
 - **Only a declared method is paid offline**, one the order's channel accepts, for an amount of what is left, never
   more.
-- **Its refunds are recorded at once** by `Payments::refund()`, since no processor will notify them.
+- **Its refunds are recorded at once** by `Payments::refund()`, since no processor will notify them. The key of an
+  offline refund is kept with the payment: asked again, it changes nothing.
 - **Confirming announces the order** once it is paid in full, like a processor's notification.
 
 The column `offline` of `phil_commerce_payment` tells an offline payment.
@@ -248,6 +275,16 @@ identifier, its total and the moment. A loyalty programme, an activity feed or a
 commerce knowing them; `WishLists` does ([gifts.md](gifts.md#wish-lists)). The event carries identifiers and the
 amount only; a listener reads what else it needs from its own store, and a listener that hands it to Messenger sends
 those identifiers alone.
+
+A gateway that is its own processor — a gift card, store credit, a payment on account — completes its payment by itself.
+It does so through `Payments`, never by `Payment::apply()`, which announces nothing:
+
+```php
+[$payment] = $payments->start($order, 'store_credit', $now, $amount);
+$payments->complete($order, $payment, PaymentNotification::of($movementId, $payment->id, PaymentEvent::Captured), $now);
+```
+
+Both calls fit in one transaction: a payment added and not committed yet counts among the order's.
 
 `Payments` announces only when it can read the order (`OrderRepository`, wired by the bundle) and has an event
 dispatcher.
@@ -283,6 +320,8 @@ With DoctrineBundle, a payment is one row of `phil_commerce_payment`, aliased th
 | `external_reference` | `VARCHAR(255)`, nullable; unique with `method` | The processor's reference |
 | `applied_notifications` | JSON | The ids of the notifications applied |
 | `offline` | `BOOLEAN`, `false` by default | Whether the payment is paid offline |
+| `charge_key` | `VARCHAR(255)`, nullable; unique with `order_number` | The application's key of a charge without the buyer |
+| `saved_customer`, `saved_method` | `VARCHAR(255)`, nullable | The processor's references of the saved method, only while its charge waits |
 | `created_at` | `DATETIME` | When the payment was created |
 | `version` | `INTEGER` | Moved on by each write; two notifications applied at once cannot both win |
 
@@ -290,13 +329,22 @@ With DoctrineBundle, a payment is one row of `phil_commerce_payment`, aliased th
 
 **Keys compare byte by byte**, as PHP compares them. A notification of a provider finds its payment by the method and
 the provider's reference, which mixes cases: a notification about `pi_3AbC` never applies to the payment `pi_3abc`.
-The wish lists of an owner are listed by the owner's identifier: those of `Ann` are never listed for `ann`.
+The order `A-1` is never found for `a-1`, nor its payments, its receipt or its quote. The orders of a customer and the
+wish lists of an owner are listed by the person's identifier: those of `Ann` are never listed for `ann`.
 `BinaryKeysListener` gives these fields the binary collation when the ORM loads their metadata on MySQL or MariaDB;
 the mapping itself stays the same on every platform.
 
 | Table | Columns in `utf8mb4_bin` on MySQL and MariaDB |
 |---|---|
-| `phil_commerce_payment` | `method`, `external_reference` |
+| `phil_commerce_order` | `number`, `customer` |
+| `phil_commerce_deferred_sale` | `order_number` |
+| `phil_commerce_order_change` | `order_number`, `prepared_by`, `confirmed_by` |
+| `phil_commerce_order_state_change` | `order_number`, `actor` |
+| `phil_commerce_payment_link` | `order_number` |
+| `phil_commerce_quote` | `order_number`, `customer` |
+| `phil_commerce_receipt` | `order_number` |
+| `phil_commerce_refund` | `order_number`, `granted_by`, `executed_by` |
+| `phil_commerce_payment` | `method`, `external_reference`, `order_number`, `charge_key` |
 | `phil_commerce_wish_list` | `id`, `owner` |
 
 On MySQL and MariaDB, these columns take the `utf8mb4` character set and the `utf8mb4_bin` collation, given the
@@ -310,6 +358,75 @@ The tables of a 0.2 install on MySQL or MariaDB kept the connection's collation.
 migration that brings the columns above to `utf8mb4_bin`; run it with `doctrine:migrations:migrate`. The change only
 makes values more distinct, so no existing row breaks a key. Rows that a case-insensitive collation had already merged
 stay merged; values written from the migration on are kept apart. On PostgreSQL and SQLite the diff is empty.
+
+#### Upgrading from 0.7
+
+Until 0.8, the order numbers and the customers kept the default collation of the connection on MySQL and MariaDB:
+`a-1` found the order `A-1`, an order numbered `a-1` was refused as a duplicate, and a query for the orders of `ann`
+also returned those of `Ann`. `doctrine:migrations:diff` writes the migration that brings the columns above to
+`utf8mb4_bin`; run it with `doctrine:migrations:migrate`. The server rewrites the tables and holds the writes
+meanwhile: choose a quiet moment for large ones. Every row is kept. On every platform, the migration also adds an index
+to `phil_commerce_order`, on `customer` and `placed_at`, and the columns `charge_key`, `saved_customer` and
+`saved_method` to `phil_commerce_payment`, with a unique index. On a large PostgreSQL table, write the indexes as
+`CREATE INDEX CONCURRENTLY`, in a migration whose `isTransactional()` gives `false`.
+
+**Replace each call to `Payments::chargeOffSession($order, $saved, $now, $amount)`** and the flush that followed by
+`OffSessionCharges::charge($order->number, $saved, $key, $now, $amount)`, outside any transaction. A gateway of yours
+that charges without the buyer implements `findOffSessionCharge()`, throws `ChargeRefused` when the processor certainly
+took nothing, and gives `PaymentNotification::of()` the payment's identifier when the processor repeats it.
+
+The migration covers `phil/commerce-storefront-bundle` 0.4 too, whose checkouts are joined to the orders: run both
+together, since a comparison between two collations gives up the index. The modules that keep order numbers or
+customers in tables of their own do the same in `phil/commerce-returns-bundle` 0.6,
+`phil/commerce-stored-value-bundle` 0.4, `phil/commerce-pos-bundle` 0.6, `phil/commerce-wholesale-bundle` 0.3,
+`phil/commerce-logistics-bundle` 0.7, `phil/commerce-subscription-bundle` 0.6, `phil/commerce-syndication-bundle` 0.4,
+`phil/commerce-promotions-bundle` 0.4 and `phil/commerce-catalog-bundle` 0.4, in the same migration; their upgrade
+notes say what to list before it.
+
+**What the collation had already confused.** Two orders never shared a row: the second number was refused, and nothing
+was written for it. A payment, a receipt or a quote written under another case than its order's was found with it, and
+no longer is after the migration. List those rows **before** the migration, while the two numbers are still equal:
+
+```sql
+SELECT 'deferred_sale' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_deferred_sale x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'order_change' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_order_change x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'order_state_change' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_order_state_change x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'payment' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_payment x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'payment_link' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_payment_link x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'quote' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_quote x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'receipt' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_receipt x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'refund' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_refund x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY);
+```
+
+Nothing listed, nothing to do. For each row listed, read the payment or the document, decide whose it is, and write the
+order's exact number in `order_number`. A receipt already sent keeps its number and its content.
+
+An order number holds visible ASCII characters only, never a space: the trailing spaces that `utf8mb4_bin` ignores
+cannot confuse two orders.
+
+**Customers written in two ways.** An application that wrote one person as `Ann` and as `ann` read all their orders
+together; from 0.8 on, each spelling has its own. List them **before** the migration:
+
+```sql
+SELECT customer, COUNT(*) AS orders, GROUP_CONCAT(DISTINCT CONVERT(customer USING utf8mb4) COLLATE utf8mb4_bin) AS spellings
+FROM phil_commerce_order WHERE customer IS NOT NULL
+GROUP BY customer HAVING COUNT(DISTINCT CONVERT(customer USING utf8mb4) COLLATE utf8mb4_bin) > 1;
+```
+
+Nothing listed, nothing to do. When the spellings are two people, there is nothing to do either: each now sees their own
+orders. When they are one, write the identifier the application uses today in `customer`. The customer of an order holds
+no space, so that the trailing spaces `utf8mb4_bin` ignores cannot confuse two customers.
+
+An application's own query that joins `customer` to its table of members keeps that table's index only when the
+member's identifier takes `utf8mb4_bin` too.
 
 ## The payment attempt limiter
 

@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=7b9bbe79ef4d4af17494ba8f34bc4d0500b7a614878cbad738b20d892beabba8 -->
+<!-- phil-dev source-sha256=cac538b081e159304d5b4e63dac57693b884e1ec201b5088aefa7984b6cc3390 -->
 # Paiements
 
 Une commande passée est payée par un ou plusieurs paiements, chacun par un mode dont la passerelle parle à un
@@ -14,13 +14,14 @@ notification vérifiée par sa passerelle le dit, jamais quand l'acheteur revien
 | `Domain\ValueObject\PaymentStart` | Ce avec quoi l'acheteur continue : la référence du processeur, une page ou un secret client |
 | `Domain\ValueObject\OrderPayments` | Les paiements d'une commande additionnés : capturé, rendu, net, à payer, état |
 | `Domain\Payment\OrderPaymentState` | `Unpaid`, `PartiallyPaid`, `Paid`, `PartiallyRefunded`, `Refunded` |
-| `Application\Payments` | Commence les paiements, prélève sans l'acheteur les moyens enregistrés, abandonne ceux que l'acheteur a laissés, applique les notifications, demande les captures et les remboursements, additionne une commande |
+| `Application\Payments` | Commence les paiements, prépare et demande les prélèvements sans l'acheteur, abandonne ceux que l'acheteur a laissés, applique les notifications, demande les captures et les remboursements, additionne une commande |
 | `Application\Port\PaymentGateway` | Port : un processeur, implémenté par l'application ou par un paquet par processeur |
 | `Application\Port\CapturingGateway` | Port : un processeur dont les paiements sont autorisés d'abord et capturés plus tard, en partie ou en entier |
 | `Application\Port\OffSessionGateway` | Port : un processeur qui prélève un moyen de paiement que l'acheteur a enregistré, sans lui |
 | `Application\Port\DeclaresCapabilities` | Port : ce que peut faire le processeur d'une passerelle, tel qu'il est configuré |
 | `Domain\ValueObject\SavedPaymentMethod` | Un moyen enregistré chez le processeur : le moyen et les références du processeur pour le client et pour le moyen de paiement |
 | `Domain\ValueObject\GatewayCapabilities` | Les cas de `GatewayCapability` que déclare une passerelle : `Refund`, `PartialRefund`, `DelayedCapture`, `PartialCapture`, `OffSessionCharge` |
+| `Infrastructure\Doctrine\OffSessionCharges` | Prélève sans l'acheteur un moyen enregistré, une fois par clé, et reprend un prélèvement interrompu |
 | `Infrastructure\Http\PaymentWebhookController` | Reçoit les notifications des processeurs |
 
 ## Payer une commande
@@ -178,37 +179,64 @@ versement à sa date : l'acheteur a enregistré un moyen de paiement chez le pro
 n'est pas là quand ils sont faits. La passerelle d'un tel processeur implémente `OffSessionGateway`, une
 `PaymentGateway` avec une méthode de plus.
 
-`Payments::chargeOffSession(Order $order, SavedPaymentMethod $saved, DateTimeImmutable $at, ?Money $amount = null)`
-crée un paiement de la commande passée, pour ce qui reste à payer ou une part, et demande à la passerelle du moyen
-enregistré de le prélever. Elle refuse, par `PaymentRefused`, une commande qui n'est pas passée, un moyen que son canal
-n'accepte pas, un montant hors de ce qui reste, une passerelle qui n'est pas une `OffSessionGateway` et une qui ne déclare pas `OffSessionCharge`. Le
-paiement est en traitement, **son état venant des notifications du processeur** comme pour tout autre : une carte que
-la banque refuse, ou qui demande à l'acheteur de s'authentifier, fait échouer le paiement et libère sa part de la
-commande.
+**`OffSessionCharges::charge()` le prélève une seule fois, même appelée plusieurs fois.** Elle valide en base un
+paiement de la commande passée, pour ce qui reste à payer ou une part, puis demande à la passerelle du moyen enregistré
+de le prélever. Elle refuse, par `PaymentRefused` et avant de rien stocker, une commande qui n'est pas passée, un moyen
+que son canal n'accepte pas, un montant hors de ce qui reste, une passerelle qui n'est pas une `OffSessionGateway` et
+une qui ne déclare pas `OffSessionCharge`. Le paiement est ensuite en traitement, **son état venant des notifications du
+processeur** comme pour tout autre : une carte que la banque refuse, ou qui demande à l'acheteur de s'authentifier, fait
+échouer le paiement et libère sa part de la commande. Quand le processeur refuse aussitôt le prélèvement sans rien
+prendre — un client inconnu —, le paiement revient `Failed`, et aucune notification ne suit.
 
 Un `SavedPaymentMethod` tient le moyen et les références du processeur pour le client et pour le moyen de paiement —
 jamais un numéro de carte. L'application le garde avec le consentement de l'acheteur : ce qui est prélevé, quand, et
 comment le retirer.
 
 ```php
+use Phil\CommerceBundle\Domain\Exception\ChargeNotConfirmed;
+use Phil\CommerceBundle\Infrastructure\Doctrine\OffSessionCharges;
+
+// $charges: OffSessionCharges, from the container
 $saved = SavedPaymentMethod::of('card', $buyer->stripeCustomer, $buyer->stripePaymentMethod);
-$payment = $payments->chargeOffSession($order, $saved, $clock->now());
-$entityManager->flush();
+
+try {
+    $payment = $charges->charge($order->number, $saved, 'balance', $clock->now());
+} catch (ChargeNotConfirmed $notConfirmed) {
+    // stored, its outcome unknown; later, the same call, or:
+    $payment = $charges->finish($notConfirmed->paymentId);
+}
 ```
 
-**Ne relancez pas un prélèvement automatiquement après un échec : l'acheteur pourrait payer deux fois.** Le paiement est
-stocké après la réponse du processeur. Quand la passerelle lève une exception, parce que la réponse s'est perdue par
-exemple, ou quand le commit échoue, l'argent est peut-être pris sans qu'aucun paiement le dise. Un second appel crée un
-autre paiement, sous une autre clé d'idempotence, que le processeur prend pour un nouveau prélèvement.
+### La clé d'un prélèvement
 
-- Après une exception ou un commit raté, cherchez chez le processeur un prélèvement de cette commande, et ne relancez
-  que s'il n'y en a pas. D'ici là, gardez la commande hors de la tâche planifiée.
-- Avec Messenger, ne laissez pas reprendre le message qui prélève : levez `UnrecoverableMessageHandlingException`, ou
-  ne donnez aucune reprise à son transport.
-- Prélevez une commande par un seul worker à la fois, sous un verrou : deux appels simultanés atteignent tous deux le
-  processeur, et seul le commit du second est refusé.
-- La notification d'un prélèvement qui n'a pas été stocké ne trouve aucun paiement (`UnknownPayment`, réponse 404) :
-  surveillez-la.
+`'balance'` est la clé du prélèvement dans sa commande, de 1 à 255 caractères ASCII visibles : `instalment-3`,
+`renewal-2027-01`. **Donnez la même clé à chaque essai**, jamais une clé faite de l'heure de l'essai. Une clé déjà
+employée rend le paiement qu'elle a nommé, quel que soit son état, et ne prélève rien de plus ; pour un autre moyen ou
+un autre montant, elle est refusée. Après un refus de la banque, une nouvelle clé fait un nouveau prélèvement. Tant
+qu'un prélèvement attend, c'est le moyen enregistré donné en premier qui est prélevé.
+
+### Après un échec
+
+- **Rappelez `charge()` avec la même clé, ou `finish()`**, après une exception, un commit raté ou un processus arrêté :
+  Messenger peut reprendre le message. La passerelle lit d'abord ce que le processeur tient déjà pour ce paiement, et ne
+  prélève que s'il n'y a rien, même une fois que le processeur a oublié sa clé d'idempotence.
+- **Une notification qui arrive entre-temps s'applique** : la passerelle y lit l'identifiant du paiement, quand le
+  processeur le répète, si bien qu'un prélèvement dont la réponse s'est perdue se termine quand même.
+- **Planifiez le reste** : `awaiting()` donne les paiements dont le résultat est inconnu, du plus ancien au plus récent,
+  à remettre à `finish()`. D'ici là, ils tiennent leur part de la commande, `abandon()` les refuse et `abandonStale()`
+  n'y touche pas.
+- **Une commande annulée entre-temps n'est pas prélevée** : `finish()` fait échouer son paiement, sauf si le processeur
+  l'a déjà prélevé ; remboursez-le alors.
+- **Deux workers en même temps prélèvent une seule fois** : le second attend le verrou du premier, puis trouve son
+  paiement.
+- **Appelez les deux méthodes hors de toute transaction** : elles lèvent une `LogicException` dans une transaction, qui
+  pourrait annuler le paiement avec sa clé. Un échec ferme le gestionnaire d'entités, comme le fait Doctrine : continuez
+  dans un autre message, ou après `ManagerRegistry::resetManager()`.
+- **`OptimisticLockException` dit que la commande a changé** depuis que le gestionnaire d'entités l'a lue : rien n'a été
+  stocké ni prélevé, rappelez.
+
+`Payments::prepareOffSessionCharge()` et `chargeOffSession()` sont les deux étapes, pour une application sans
+`OffSessionCharges` : la première doit être validée en base avant la seconde.
 
 ## Ce que peut faire une passerelle
 
@@ -223,7 +251,7 @@ implémentant `DeclaresCapabilities`, dont `capabilities()` répond une `Gateway
 | `PartialRefund` | `refund()` de moins que le paiement, ou plusieurs remboursements d'un paiement |
 | `DelayedCapture` | `capture()` |
 | `PartialCapture` | `capture()` de moins que l'autorisé |
-| `OffSessionCharge` | `chargeOffSession()` |
+| `OffSessionCharge` | `prepareOffSessionCharge()` et `chargeOffSession()`, qu'appelle `OffSessionCharges` |
 
 **Ce qu'une passerelle ne déclare pas est refusé avant de lui être demandé**, par `PaymentRefused::notDeclared()`. Une
 passerelle qui ne déclare rien est lue par ses ports : un remboursement, entier ou partiel, pour toutes ; une capture
@@ -248,6 +276,7 @@ $payments->cancelOffline($payment);                                      // or i
 - **Seul un mode déclaré se paie hors ligne**, un mode que le canal de la commande accepte, pour un montant de ce qui
   reste, jamais plus.
 - **Ses remboursements sont enregistrés aussitôt** par `Payments::refund()`, puisqu'aucun processeur ne les notifiera.
+  La clé d'un remboursement hors ligne est gardée avec le paiement : demandé de nouveau, il ne change rien.
 - **Confirmer annonce la commande** une fois payée en entier, comme la notification d'un processeur.
 
 La colonne `offline` de `phil_commerce_payment` indique un paiement hors ligne.
@@ -260,6 +289,16 @@ l'identifiant stable de son client, son total et le moment. Un programme de fid�
 souhaits l'écoute sans que le commerce les connaisse ; `WishLists` le fait ([gifts.md](gifts.md#listes-de-souhaits)).
 L'événement ne porte que des identifiants et le montant ; un écouteur lit ce dont il a besoin d'autre dans son propre
 stockage, et un écouteur qui le confie à Messenger n'envoie que ces identifiants.
+
+Une passerelle qui est son propre processeur — une carte-cadeau, un crédit en magasin, un paiement sur compte — complète
+elle-même son paiement. Elle le fait par `Payments`, jamais par `Payment::apply()`, qui n'annonce rien :
+
+```php
+[$payment] = $payments->start($order, 'store_credit', $now, $amount);
+$payments->complete($order, $payment, PaymentNotification::of($movementId, $payment->id, PaymentEvent::Captured), $now);
+```
+
+Les deux appels tiennent dans une transaction : un paiement ajouté et pas encore validé compte parmi ceux de la commande.
 
 `Payments` n'annonce que s'il peut lire la commande (`OrderRepository`, câblé par le bundle) et a un répartiteur
 d'événements.
@@ -295,6 +334,8 @@ Avec DoctrineBundle, un paiement est une rangée de `phil_commerce_payment`, ave
 | `external_reference` | `VARCHAR(255)`, nullable ; unique avec `method` | La référence du processeur |
 | `applied_notifications` | JSON | Les identifiants des notifications appliquées |
 | `offline` | `BOOLEAN`, `false` par défaut | Si le paiement se fait hors ligne |
+| `charge_key` | `VARCHAR(255)`, nullable ; unique avec `order_number` | La clé que l'application donne à un prélèvement sans l'acheteur |
+| `saved_customer`, `saved_method` | `VARCHAR(255)`, nullable | Les références du moyen enregistré chez le processeur, seulement tant que son prélèvement attend |
 | `created_at` | `DATETIME` | Quand le paiement a été créé |
 | `version` | `INTEGER` | Avancée par chaque écriture ; deux notifications appliquées en même temps ne peuvent pas l'emporter toutes les deux |
 
@@ -302,14 +343,23 @@ Avec DoctrineBundle, un paiement est une rangée de `phil_commerce_payment`, ave
 
 **Les clés se comparent octet par octet**, comme PHP les compare. Une notification d'un fournisseur retrouve son
 paiement par la méthode et la référence du fournisseur, qui mêle les casses : une notification à propos de `pi_3AbC` ne
-s'applique jamais au paiement `pi_3abc`. Les listes de souhaits d'un propriétaire sont listées par l'identifiant du
-propriétaire : celles de `Ann` ne sont jamais listées pour `ann`. `BinaryKeysListener` donne à ces champs la collation
+s'applique jamais au paiement `pi_3abc`. La commande `A-1` n'est jamais trouvée pour `a-1`, ni ses paiements, son reçu
+ou son devis. Les commandes d'un client et les listes de souhaits d'un propriétaire sont listées par l'identifiant de la
+personne : celles de `Ann` ne sont jamais listées pour `ann`. `BinaryKeysListener` donne à ces champs la collation
 binaire quand l'ORM charge leurs métadonnées sur MySQL ou MariaDB ; le mappage lui-même reste le même sur toutes les
 plateformes.
 
 | Table | Colonnes en `utf8mb4_bin` sur MySQL et MariaDB |
 |---|---|
-| `phil_commerce_payment` | `method`, `external_reference` |
+| `phil_commerce_order` | `number`, `customer` |
+| `phil_commerce_deferred_sale` | `order_number` |
+| `phil_commerce_order_change` | `order_number`, `prepared_by`, `confirmed_by` |
+| `phil_commerce_order_state_change` | `order_number`, `actor` |
+| `phil_commerce_payment_link` | `order_number` |
+| `phil_commerce_quote` | `order_number`, `customer` |
+| `phil_commerce_receipt` | `order_number` |
+| `phil_commerce_refund` | `order_number`, `granted_by`, `executed_by` |
+| `phil_commerce_payment` | `method`, `external_reference`, `order_number`, `charge_key` |
 | `phil_commerce_wish_list` | `id`, `owner` |
 
 Sur MySQL et MariaDB, ces colonnes prennent le jeu de caractères `utf8mb4` et la collation `utf8mb4_bin`, selon la
@@ -324,6 +374,78 @@ Les tables d'une installation 0.2 sur MySQL ou MariaDB gardaient la collation de
 `doctrine:migrations:migrate`. Le changement ne fait que distinguer davantage les valeurs : aucune ligne existante ne
 brise une clé. Les lignes qu'une collation insensible à la casse avait déjà fusionnées restent fusionnées ; les valeurs
 écrites à partir de la migration sont gardées distinctes. Sur PostgreSQL et SQLite, le diff est vide.
+
+#### Mise à niveau depuis 0.7
+
+Avant la 0.8, les numéros de commande et les clients gardaient la collation par défaut de la connexion sur MySQL et
+MariaDB : `a-1` trouvait la commande `A-1`, une commande numérotée `a-1` était refusée comme un doublon, et une requête
+sur les commandes de `ann` rendait aussi celles de `Ann`. `doctrine:migrations:diff`
+écrit la migration qui amène les colonnes ci-dessus à `utf8mb4_bin` ; exécutez-la avec `doctrine:migrations:migrate`. Le
+serveur réécrit les tables et retient les écritures pendant ce temps : choisissez un moment calme pour les grandes.
+Chaque ligne est gardée. Sur toutes les plateformes, la migration ajoute aussi un index à `phil_commerce_order`, sur
+`customer` et `placed_at`, et les colonnes `charge_key`, `saved_customer` et `saved_method` à `phil_commerce_payment`,
+avec un index unique. Sur une grande table PostgreSQL, écrivez les index `CREATE INDEX CONCURRENTLY`, dans une migration
+dont `isTransactional()` donne `false`.
+
+**Remplacez chaque appel à `Payments::chargeOffSession($order, $saved, $now, $amount)`** et le flush qui suivait par
+`OffSessionCharges::charge($order->number, $saved, $key, $now, $amount)`, hors de toute transaction. Une passerelle à
+vous qui prélève sans l'acheteur implémente `findOffSessionCharge()`, lève `ChargeRefused` quand le processeur n'a
+certainement rien pris, et donne à `PaymentNotification::of()` l'identifiant du paiement quand le processeur le répète.
+
+La migration couvre aussi `phil/commerce-storefront-bundle` 0.4, dont les passages à la caisse sont joints aux commandes
+: exécutez les deux ensemble, puisqu'une comparaison entre deux collations renonce à l'index. Les modules qui gardent
+des numéros de commande ou des clients dans leurs propres tables font de même dans `phil/commerce-returns-bundle` 0.6,
+`phil/commerce-stored-value-bundle` 0.4, `phil/commerce-pos-bundle` 0.6, `phil/commerce-wholesale-bundle` 0.3,
+`phil/commerce-logistics-bundle` 0.7, `phil/commerce-subscription-bundle` 0.6, `phil/commerce-syndication-bundle` 0.4,
+`phil/commerce-promotions-bundle` 0.4 et `phil/commerce-catalog-bundle` 0.4, dans la même migration ; leurs notes de
+mise à niveau disent quoi lister avant.
+
+**Ce que la collation avait déjà confondu.** Deux commandes n'ont jamais partagé une ligne : le deuxième numéro était
+refusé, et rien n'était écrit pour lui. Un paiement, un reçu ou un devis écrit sous une autre casse que sa commande
+était trouvé avec elle, et ne l'est plus après la migration. Listez ces lignes **avant** la migration, pendant que les
+deux numéros sont encore égaux :
+
+```sql
+SELECT 'deferred_sale' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_deferred_sale x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'order_change' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_order_change x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'order_state_change' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_order_state_change x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'payment' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_payment x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'payment_link' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_payment_link x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'quote' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_quote x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'receipt' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_receipt x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY)
+UNION ALL SELECT 'refund' AS source, o.number, x.order_number FROM phil_commerce_order o
+    JOIN phil_commerce_refund x ON x.order_number = o.number AND CAST(x.order_number AS BINARY) <> CAST(o.number AS BINARY);
+```
+
+Rien de listé, rien à faire. Pour chaque ligne listée, lisez le paiement ou le document, décidez à qui il appartient, et
+écrivez le numéro exact de la commande dans `order_number`. Un reçu déjà envoyé garde son numéro et son contenu.
+
+Un numéro de commande ne contient que des caractères ASCII visibles, jamais d'espace : les espaces finales que
+`utf8mb4_bin` ignore ne peuvent pas confondre deux commandes.
+
+**Les clients écrits de deux façons.** Une application qui écrivait la même personne `Ann` et `ann` lisait toutes ses
+commandes ensemble ; à partir de la 0.8, chaque graphie a les siennes. Listez-les **avant** la migration :
+
+```sql
+SELECT customer, COUNT(*) AS orders, GROUP_CONCAT(DISTINCT CONVERT(customer USING utf8mb4) COLLATE utf8mb4_bin) AS spellings
+FROM phil_commerce_order WHERE customer IS NOT NULL
+GROUP BY customer HAVING COUNT(DISTINCT CONVERT(customer USING utf8mb4) COLLATE utf8mb4_bin) > 1;
+```
+
+Rien de listé, rien à faire. Si les graphies sont deux personnes, il n'y a rien à faire non plus : chacune voit
+maintenant ses propres commandes. Si elles n'en sont qu'une, écrivez dans `customer` l'identifiant que l'application
+emploie aujourd'hui. Le client d'une commande ne contient pas d'espace : les espaces finales que `utf8mb4_bin` ignore
+ne peuvent pas confondre deux clients.
+
+Une requête de l'application qui joint `customer` à sa table de membres ne garde l'index de cette table que si
+l'identifiant du membre prend lui aussi `utf8mb4_bin`.
 
 ## Le limiteur des tentatives de paiement
 
