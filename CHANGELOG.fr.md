@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=37c4bd4834d51b65208f3896bc2b7173592be4a802a13b1437b9018fd67c020b -->
+<!-- phil-dev source-sha256=56c36b5b6181f6e20396a028132bce159a67f03ed75bffa5523fface5e53fa92 -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -6,6 +6,30 @@
 Tous les changements notables de `phil/commerce-bundle` sont consignés dans ce fichier.
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
+
+## 0.9.0-alpha - 2027-01-01
+
+### Ajouté
+
+- `Sellable::withMaxQuantity()` : le nombre d'unités d'un article qu'une commande contient au plus, toutes lignes
+  comptées. Au-delà, `OrderModifier` lève `QuantityRefused`, et la revue d'un ancien panier signale
+  `CartIssueKind::QuantityAboveLimit`, qui l'empêche d'être passé ; un `match` sur les sortes doit prévoir ce cas.
+- `Application\Contract\SmallestQuantity`, étiqueté `phil_commerce.smallest_quantity` : la plus petite quantité qu'une
+  ligne peut contenir d'un article, pour une page qui montre un prix avant qu'un panier le contienne. Une application
+  dont le `UnitPriceResolver` refuse des quantités l'implémente.
+- `Application\Contract\AllowedQuantities`, étiqueté `phil_commerce.allowed_quantities`, et `QuantityRange` : le minimum,
+  le maximum et le pas d'une ligne, pour une page qui les dit avant que le panier refuse une quantité.
+- `Domain\Exception\QuantityRefusal`, une interface avec les `messages` à montrer à l'acheteur : `QuantityRefused`
+  l'implémente, de même que l'exception d'un `UnitPriceResolver` qui refuse une quantité.
+
+### Modifié
+
+- Accepte `phil/ddd-bundle` 0.7, la version mineure qu'ouvre sa branche principale, ainsi que 0.5 et 0.6.
+
+### Corrigé
+
+- Le nom d'un canal de plus de 255 caractères est refusé dès qu'il est donné : il atteignait la colonne, que la base
+  refusait par une erreur, ou que MySQL coupait sans rien dire hors de son mode strict.
 
 ## 0.8.0-alpha - 2026-12-29
 

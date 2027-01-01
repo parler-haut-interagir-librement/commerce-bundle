@@ -14,7 +14,7 @@ are the types of `phil/tax` ([taxes.md](taxes.md)).
 | `Exception\MethodNotOffered` | `final class`, `DomainError` | A delivery method the order's channel does not offer | Implemented and tested |
 | `Model\Order` | `final class`, Doctrine entity | Lines, adjustments, tax zone, channel, customer group, promotion codes, payment method, issues of a cart, state, version; computed totals | Implemented and tested |
 | `Order\OrderState` | string-backed enum | `Cart`, `Quoted`, `Placed`, `Cancelled` | Implemented and tested |
-| `ValueObject\CartIssue`, `Order\CartIssueKind` | `final readonly class`; string-backed enum | A problem kept on a cart until resolved: `PriceChanged`, `Unavailable`, `PaymentMethodWithdrawn`, `DeliveryMethodWithdrawn` | Implemented and tested |
+| `ValueObject\CartIssue`, `Order\CartIssueKind` | `final readonly class`; string-backed enum | A problem kept on a cart until resolved: `PriceChanged`, `Unavailable`, `PaymentMethodWithdrawn`, `DeliveryMethodWithdrawn`, `QuantityAboveLimit` | Implemented and tested |
 | `Model\Quote`, `Order\QuoteState` | `final class`, Doctrine entity; enum | A quote, `Pending`, `Accepted`, `Declined` | Implemented and tested |
 | `Exception\QuoteRefused` | `final class`, `DomainError` | A quote unknown, answered or expired; an order whose receipt is issued | Implemented and tested |
 | `Repository\QuoteRepository` | interface | Quotes | Implemented by `DoctrineQuoteRepository` |
@@ -50,7 +50,7 @@ are the types of `phil/tax` ([taxes.md](taxes.md)).
 | `Exception\InvalidNotification` | `final class`, `DomainError` | A notification its gateway cannot trust or read | Implemented and tested |
 | `ValueObject\OrderLine` | `final readonly class` | What is sold, quantity, unit price, tax category, configuration; subtotal | Implemented and tested |
 | `ValueObject\SellableReference` | `final readonly class` | Type and identifier of what a line sells, and a configured line's fingerprint | Implemented and tested |
-| `ValueObject\Sellable` | `final readonly class` | Description, base unit price, tax category, options | Implemented and tested |
+| `ValueObject\Sellable` | `final readonly class` | Description, base unit price, tax category, options, the most units an order holds | Implemented and tested |
 | `Channel\Visibility` | `enum` | How far a channel shows a sellable: `Listed`, `Unlisted` (direct link only), `Hidden`; `isListed()`, `isReachable()`, `stricter()` | Implemented and tested |
 | `Channel\Offer` | `final readonly class` | What a channel offers of a sellable: `visibility`, `orderable`, `priceShown`; `of()`, `full()`, `hidden()`, `stricter()`, `isListed()`, `isReachable()` | Implemented and tested |
 | `ValueObject\OptionSet` | `final readonly class` | The options of a sellable; checks a configuration, gives its supplements | Implemented and tested |
@@ -62,9 +62,12 @@ are the types of `phil/tax` ([taxes.md](taxes.md)).
 | `ValueObject\LineConfiguration`, `ValueObject\OptionValue` | `final readonly class` | A line's option values, their fingerprint and draws; one value, chosen or to draw | Implemented and tested |
 | `Exception\InvalidConfiguration`, `Exception\DrawRefused` | `final class`, `DomainError` | A configuration the options refuse; draws refused before payment or without a drawer | Implemented and tested |
 | `ValueObject\PricingContext` | `final readonly class` | Quantity, moment, customer group, channel | Implemented and tested |
+| `ValueObject\QuantityRange` | `final readonly class` | The quantities a line may hold: a minimum, a maximum, a step | Implemented and tested |
 | `ValueObject\Adjustment` | `final readonly class` | Type, label, signed amount, line, neutral, origin | Implemented and tested |
 | `Adjustment\AdjustmentType` | string-backed enum | `Option`, `Promotion`, `Proration`, `Tax`, `Shipping`, `Fee`, `Tip` | Implemented and tested |
 | `Exception\LineNotInOrder` | `final class`, `DomainError` | A change or adjustment names a line the order lacks | Implemented and tested |
+| `Exception\QuantityRefusal` | interface, `DomainError` | A quantity a rule refuses, the core's or a price resolver's; its `messages` are for the buyer | Implemented and tested |
+| `Exception\QuantityRefused` | `final class`, `QuantityRefusal` | More units of a sellable than an order may hold; carries the reference and the limit | Implemented and tested |
 | `Exception\UnknownSellable` | `final class`, `DomainError` | Nothing sellable is known by a reference | Implemented and tested |
 | `ValueObject\PaymentAttemptPolicy` | `final readonly class` | Budget, penalty step, window | Implemented and tested |
 | `ValueObject\PaymentAttemptKey` | `final readonly class` | Order key, or client network key | Implemented and tested |
@@ -133,6 +136,8 @@ are the types of `phil/tax` ([taxes.md](taxes.md)).
 | `Port\DocumentNumbering` | port | The next number of a series, without gaps | Implemented by `DoctrineDocumentNumbering` |
 | `Port\SellableResolver` | port | What a reference sells | Modules and the application implement it |
 | `Port\UnitPriceResolver` | port | A unit price other than the base price | Modules and the application implement it |
+| `Contract\SmallestQuantity` | port | The smallest quantity a line may hold, for the pages that show a price | Modules and the application implement it |
+| `Contract\AllowedQuantities` | port | The quantities a line may hold, for the pages that check them before the cart does | Modules and the application implement it |
 | `Port\OrderProcessor` | port | Recomputes one type of adjustment | Modules and the application implement it |
 | `Port\TaxRateResolver` | port | Which rates of `phil/tax` apply to a sale | `ConfiguredTaxRates`, or the application's |
 | `Port\PaymentAttemptStateStore` | port | One state per key with a time-to-live | The application implements it |

@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=03d4a4325617e36e9a4c93d7fa4f8dab0842111dc6dfea5706afbde0673af38c -->
+<!-- phil-dev source-sha256=1ad288c5c3ee97f78c807c196d168486b42c138f3d22b172282453fd6847bb18 -->
 # Référence
 
 Chaque type public du bundle, par couche, et les parties de la conception qui ne sont pas encore commencées. Les
@@ -15,7 +15,7 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `Exception\MethodNotOffered` | `final class`, `DomainError` | Un mode de livraison que le canal de la commande n'offre pas | Implémenté et testé |
 | `Model\Order` | `final class`, entité Doctrine | Les lignes, les ajustements, la zone de taxe, le canal, le groupe de clients, les codes de promotion, le moyen de paiement, les problèmes d'un panier, l'état, la version ; les totaux calculés | Implémenté et testé |
 | `Order\OrderState` | énumération adossée à une chaîne | `Cart`, `Quoted`, `Placed`, `Cancelled` | Implémenté et testé |
-| `ValueObject\CartIssue`, `Order\CartIssueKind` | `final readonly class` ; énumération adossée à une chaîne | Un problème gardé sur un panier jusqu'à sa résolution : `PriceChanged`, `Unavailable`, `PaymentMethodWithdrawn`, `DeliveryMethodWithdrawn` | Implémenté et testé |
+| `ValueObject\CartIssue`, `Order\CartIssueKind` | `final readonly class` ; énumération adossée à une chaîne | Un problème gardé sur un panier jusqu'à sa résolution : `PriceChanged`, `Unavailable`, `PaymentMethodWithdrawn`, `DeliveryMethodWithdrawn`, `QuantityAboveLimit` | Implémenté et testé |
 | `Model\Quote`, `Order\QuoteState` | `final class`, entité Doctrine ; énumération | Une soumission, `Pending`, `Accepted`, `Declined` | Implémenté et testé |
 | `Exception\QuoteRefused` | `final class`, `DomainError` | Une soumission inconnue, répondue ou expirée ; une commande dont le reçu est émis | Implémenté et testé |
 | `Repository\QuoteRepository` | interface | Les soumissions | Implémenté par `DoctrineQuoteRepository` |
@@ -51,7 +51,7 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `Exception\InvalidNotification` | `final class`, `DomainError` | Une notification à laquelle sa passerelle ne peut pas se fier ou qu'elle ne peut pas lire | Implémenté et testé |
 | `ValueObject\OrderLine` | `final readonly class` | Ce qui est vendu, la quantité, le prix unitaire, la catégorie de taxe, la configuration ; le sous-total | Implémenté et testé |
 | `ValueObject\SellableReference` | `final readonly class` | Le type et l'identifiant de ce que vend une ligne, et l'empreinte d'une ligne configurée | Implémenté et testé |
-| `ValueObject\Sellable` | `final readonly class` | La description, le prix unitaire de base, la catégorie de taxe, les options | Implémenté et testé |
+| `ValueObject\Sellable` | `final readonly class` | La description, le prix unitaire de base, la catégorie de taxe, les options, le plus d'unités qu'une commande contient | Implémenté et testé |
 | `Channel\Visibility` | `enum` | Jusqu'où un canal montre un article vendable : `Listed`, `Unlisted` (lien direct seulement), `Hidden` ; `isListed()`, `isReachable()`, `stricter()` | Implémenté et testé |
 | `Channel\Offer` | `final readonly class` | Ce qu'un canal offre d'un article vendable : `visibility`, `orderable`, `priceShown` ; `of()`, `full()`, `hidden()`, `stricter()`, `isListed()`, `isReachable()` | Implémenté et testé |
 | `ValueObject\OptionSet` | `final readonly class` | Les options d'un article vendable ; vérifie une configuration, donne ses suppléments | Implémenté et testé |
@@ -63,9 +63,12 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `ValueObject\LineConfiguration`, `ValueObject\OptionValue` | `final readonly class` | Les valeurs d'options d'une ligne, leur empreinte et leurs tirages ; une valeur, choisie ou à tirer | Implémenté et testé |
 | `Exception\InvalidConfiguration`, `Exception\DrawRefused` | `final class`, `DomainError` | Une configuration que les options refusent ; des tirages refusés avant le paiement ou sans tireur | Implémenté et testé |
 | `ValueObject\PricingContext` | `final readonly class` | La quantité, le moment, le groupe de clients, le canal | Implémenté et testé |
+| `ValueObject\QuantityRange` | `final readonly class` | Les quantités qu'une ligne peut contenir : un minimum, un maximum, un pas | Implémenté et testé |
 | `ValueObject\Adjustment` | `final readonly class` | Le type, le libellé, le montant signé, la ligne, neutre, l'origine | Implémenté et testé |
 | `Adjustment\AdjustmentType` | énumération adossée à une chaîne | `Option`, `Promotion`, `Proration`, `Tax`, `Shipping`, `Fee`, `Tip` | Implémenté et testé |
 | `Exception\LineNotInOrder` | `final class`, `DomainError` | Un changement ou un ajustement nomme une ligne absente de la commande | Implémenté et testé |
+| `Exception\QuantityRefusal` | interface, `DomainError` | Une quantité qu'une règle refuse, celle du noyau ou d'un résolveur de prix ; ses `messages` sont pour l'acheteur | Implémenté et testé |
+| `Exception\QuantityRefused` | `final class`, `QuantityRefusal` | Plus d'unités d'un article qu'une commande ne peut en contenir ; porte la référence et la limite | Implémenté et testé |
 | `Exception\UnknownSellable` | `final class`, `DomainError` | Aucun article vendable n'est connu sous une référence | Implémenté et testé |
 | `ValueObject\PaymentAttemptPolicy` | `final readonly class` | Le budget, le pas de pénalité, la fenêtre | Implémenté et testé |
 | `ValueObject\PaymentAttemptKey` | `final readonly class` | La clé de commande, ou la clé de réseau du client | Implémenté et testé |
@@ -134,6 +137,8 @@ lignes, les ventilations et leur calculateur sont les types de `phil/tax` ([taxe
 | `Port\DocumentNumbering` | port | Le prochain numéro d'une série, sans trou | Implémenté par `DoctrineDocumentNumbering` |
 | `Port\SellableResolver` | port | Ce que vend une référence | Les modules et l'application l'implémentent |
 | `Port\UnitPriceResolver` | port | Un prix unitaire autre que le prix de base | Les modules et l'application l'implémentent |
+| `Contract\SmallestQuantity` | port | La plus petite quantité qu'une ligne peut contenir, pour les pages qui montrent un prix | Les modules et l'application l'implémentent |
+| `Contract\AllowedQuantities` | port | Les quantités qu'une ligne peut contenir, pour les pages qui les vérifient avant le panier | Les modules et l'application l'implémentent |
 | `Port\OrderProcessor` | port | Recalcule un type d'ajustement | Les modules et l'application l'implémentent |
 | `Port\TaxRateResolver` | port | Les taux de `phil/tax` qui s'appliquent à une vente | `ConfiguredTaxRates`, ou celui de l'application |
 | `Port\PaymentAttemptStateStore` | port | Un état par clé avec une durée de vie | L'application l'implémente |

@@ -6,6 +6,30 @@ All notable changes to `phil/commerce-bundle` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.9.0-alpha - 2027-01-01
+
+### Added
+
+- `Sellable::withMaxQuantity()`: the most units an order holds of a sellable, over all its lines. Past it,
+  `OrderModifier` throws `QuantityRefused`, and the review of an older cart raises `CartIssueKind::QuantityAboveLimit`,
+  which keeps it from being placed; a `match` over the kinds needs that case.
+- `Application\Contract\SmallestQuantity`, tagged `phil_commerce.smallest_quantity`: the smallest quantity a line may
+  hold of a sellable, for a page that shows a price before anything is in a cart. An application whose own
+  `UnitPriceResolver` refuses quantities implements it.
+- `Application\Contract\AllowedQuantities`, tagged `phil_commerce.allowed_quantities`, and `QuantityRange`: the minimum,
+  the maximum and the step of a line, for a page that says them before the cart refuses a quantity.
+- `Domain\Exception\QuantityRefusal`, an interface with the `messages` to show the buyer: `QuantityRefused` implements it,
+  and so does the exception of a `UnitPriceResolver` that refuses a quantity.
+
+### Changed
+
+- Accepts `phil/ddd-bundle` 0.7, the minor version its main branch opens, as well as 0.5 and 0.6.
+
+### Fixed
+
+- A channel's name longer than 255 characters is refused when it is given: it reached the column, which the database
+  refused with an error, or MySQL cut without a sign outside its strict mode.
+
 ## 0.8.0-alpha - 2026-12-29
 
 **When upgrading**: on MySQL and MariaDB, list the rows the old collation had confused, then run the migration that the
